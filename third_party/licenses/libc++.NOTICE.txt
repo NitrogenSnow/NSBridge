@@ -1,0 +1,6 @@
+The libc++_shared.so runtime shipped with the HarmonyOS native SDK is part of
+the LLVM Project and is distributed under the Apache License v2.0 with LLVM
+Exceptions.
+
+The consolidated LLVM Project notice copied from the HarmonyOS native SDK is in
+LLVM.NOTICE.txt in this directory.

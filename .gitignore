@@ -1,0 +1,55 @@
+# Local build outputs and workspaces
+/build/
+/logs/
+/downloads/
+/ohos-deps/
+/third_party_src/
+/ohos-app/build/
+/ohos-app/entry/build/
+/ohos-app/entry/libs/
+
+# Signing material and local environment
+/.sign/
+**/.sign/
+/.env
+/.env.*
+/.idea/
+/.vscode/
+/local.properties
+
+# HarmonyOS / Node tooling caches
+**/.hvigor/
+**/.preview/
+**/.appanalyzer/
+**/.cxx/
+**/oh_modules/
+**/node_modules/
+
+# Binary build products and package files
+*.hap
+*.har
+*.so
+*.so.*
+*.dll
+*.exe
+*.a
+*.pdb
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.sign
+*.cer
+*.crt
+sign-config.json5
+
+# Logs and editor/system leftovers
+*.log
+*.tmp
+*.orig
+*.rej
+*.bak2
+Thumbs.db
+.DS_Store

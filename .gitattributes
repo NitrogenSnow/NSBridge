@@ -1,0 +1,16 @@
+* text=auto
+
+# Shell scripts consumed by MSYS2/FFmpeg must keep LF line endings.
+*.sh text eol=lf
+*.patch text eol=lf
+*.diff text eol=lf
+
+# Upstream engine fallback/test assets and application media.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.ttf binary
+*.tga binary
+*.w3d binary
+*.tbl binary

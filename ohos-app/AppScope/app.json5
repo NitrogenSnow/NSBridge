@@ -1,0 +1,11 @@
+{
+  "app": {
+    "bundleName": "com.nitrogensnow.nsbridge",
+    "vendor": "nitrogensnow",
+    "versionCode": 1000000,
+    "versionName": "0.1.0-source-preview",
+    "buildVersion": "1",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

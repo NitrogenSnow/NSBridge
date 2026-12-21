@@ -1,0 +1,5 @@
+﻿Bundled UI font: Source Han Sans SC Regular (SourceHanSansSC-Regular.otf)
+Installed as assets://fonts/arial.ttf for the engine's Arial fallback.
+Project: https://github.com/adobe-fonts/source-han-sans
+License: SIL Open Font License 1.1; see SourceHanSans-OFL.txt in this folder.
+
