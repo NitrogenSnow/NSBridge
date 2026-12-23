@@ -6,6 +6,8 @@
 - 该基座建立在 Electronic Arts 以 GPLv3 发布的 Command & Conquer Generals / Zero Hour 源代码之上，并包含 `TheSuperHackers/GeneralsGameCode`、`fbraz3/GeneralsX` 等社区项目的修改以及其他上游贡献。
 - 本仓库从干净工作树创建全新的 Git 历史，不保留基座的 `.git`；上游历史、版权和来源通过本文件及源码中的版权头保留。
 - 基座中已有的 OHOS 适配修改随工作树中实际存在的源码整体保留；本次发布准备没有重新整理或挑选这些历史修改。工作树本身是上游仓库的子集，边界见下节。
+- 当前维护与继续开发：仓库由 NitrogenSnow 作为继续开发者维护；NSBridge 是在上述基座上的继续开发，不主张对上游引擎或全部社区代码的技术所有权。上游版权、署名与许可证保持不变。
+- AI 生成说明：NSBridge 部分的新增和修改代码、文档由 AI 编写（程序员为 AI）；人类维护者负责需求、审核、测试、构建、签名和发布。上游代码不属于本项目的 AI 生成内容。详见 [README.md](../README.md) 与 [RELEASE-STATEMENT.md](RELEASE-STATEMENT.md)。
 
 ## 工作树快照的范围
 

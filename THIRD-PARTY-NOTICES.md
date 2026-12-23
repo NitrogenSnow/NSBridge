@@ -10,6 +10,8 @@
 - 基座：`MYSOREZ/GeneralsZH-Android-Port`，commit `aeaaf33727eef5e4ba4ab11ccc9a3f7a75867a7e`。
 - 社区 lineage：`TheSuperHackers/GeneralsGameCode`、`fbraz3/GeneralsX` 及基座项目中的其他上游贡献。
 - 这是修改版，不是原版程序。修改记录和排除清单见 [docs/UPSTREAM.md](docs/UPSTREAM.md)。
+- 维护与继续开发：当前 NSBridge 仓库由 NitrogenSnow 作为继续开发者维护。NSBridge 是在上述基座上的继续开发，不主张对上游引擎或全部社区代码的技术所有权；上游版权、署名和许可证保持不变。
+- AI 生成说明：本仓库 NSBridge 部分的程序员为 AI（人工智能）；NSBridge 新增和修改的代码、文档由 AI 编写，人类维护者负责需求、审核、测试、构建、签名与发布。上游代码不属于本项目的 AI 生成内容。详见 [README.md](README.md) 与 [docs/RELEASE-STATEMENT.md](docs/RELEASE-STATEMENT.md)。
 - 引擎源码中可能还有各自带有版权头的其他第三方代码；这些文件按其自身声明处理。
 
 ## 2. 构建/运行依赖（不以源码形式随本仓库分发）
