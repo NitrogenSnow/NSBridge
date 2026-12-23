@@ -29,6 +29,8 @@ NSBridge 不是从零实现的引擎，而是在既有开源引擎和移动端�
 
 当前 OHOS 构建的实际技术路径：HarmonyOS Stage 应用以 XComponent 提供 Surface，由 SDL3 提供 OHOS 平台层；渲染使用 `d3d8gles`（Direct3D 8 → GLES3）静态渲染器；音频使用 OpenAL Soft 的 SDL3/OHAudio 后端。DXVK 只使用其 native DirectX 头文件，当前 OHOS 构建不构建或链接 DXVK 库。构建范围和固定依赖版本见 [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md)。
 
+更完整的技术路径、取舍、验证边界和可参考部分见 [docs/TECHNICAL-NOTES.md](docs/TECHNICAL-NOTES.md)。
+
 **归属说明**：原始引擎及上游社区代码的版权、署名和许可证仍归 Electronic Arts 及各上游项目与贡献者所有；本仓库不主张对这些上游工作的所有权。当前仓库由 NitrogenSnow 作为继续开发者维护；维护者不是原版引擎或全部上游代码的技术拥有者，也不代表 Electronic Arts、Huawei 或任何上游项目。NSBridge 在本仓库中的修改同样按 GPLv3 + EA additional terms 提供，完整条款见 [LICENSE.md](LICENSE.md)。
 
 **AI 生成说明**：本仓库 NSBridge 部分的程序员为 AI（人工智能）；NSBridge 的新增和修改代码、文档由 AI 构建/编写，人类维护者负责需求提出、审核、测试、构建、签名与发布决定。上游 Electronic Arts 及各社区项目的源码不属于本项目的 AI 生成内容，其版权、署名和许可证仍归各自权利人。
@@ -42,7 +44,7 @@ NSBridge 不是从零实现的引擎，而是在既有开源引擎和移动端�
 | `scripts/` | 已移除本机路径的参考构建脚本，以及 GLM/GLI 的 CMake 配置。 |
 | `tools/ohos-ffmpeg/` | FFmpeg 交叉构建使用的 DevEco/OpenHarmony 工具链包装器。 |
 | `third_party/licenses/` | 未随仓库分发的第三方依赖的许可文本副本。 |
-| `docs/` | 上游来源、构建说明和发布合规声明。 |
+| `docs/` | 上游来源、构建说明、技术说明和发布合规声明。 |
 | `LICENSE.md` | 完整的 GPLv3 + Electronic Arts additional terms。 |
 | `THIRD-PARTY-NOTICES.md` | 第三方组件、资产例外和许可证说明。 |
 
@@ -78,6 +80,8 @@ NSBridge 不是从零实现的引擎，而是在既有开源引擎和移动端�
 ## English
 
 NSBridge (桥接) is an unofficial, community-maintained, modified engine/bridge for HarmonyOS. This repository is a **source preview only**: no HAP/APK is included, no app-store release exists, and no Command & Conquer game data is distributed. You must supply your own legally obtained game data. The project is licensed under **GPLv3 with Electronic Arts' additional terms**; see [LICENSE.md](LICENSE.md). Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); build and provenance notes are in [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md) and [docs/UPSTREAM.md](docs/UPSTREAM.md). The engine directory is the Zero Hour OHOS working-tree snapshot, not a mirror of every path in the upstream Git index; see [docs/UPSTREAM.md](docs/UPSTREAM.md) for the exact scope. Development validation is currently on an arm64-v8a HarmonyOS tablet in a developer environment, while the x86_64 emulator build path is retained. The current target is HarmonyOS only; the Android and iOS branches are inherited upstream code and are not supported build targets. OHOS uses its own touch adaptations, including adjustable HUD buttons, in-game layout editing, a hidden joystick, map touch and a building-placement cancel button; these controls are still evolving, while other platforms keep their original touch behavior. Touch-control layout and camera operation adaptation for different screen aspect ratios and device form factors is in progress; the demo video is available on Bilibili: <https://www.bilibili.com/video/BV1YbUDzKE51/>; video files are not bundled with this repository. This is a modified version, not the original program, and it is not affiliated with or endorsed by Electronic Arts Inc. or Huawei Technologies Co., Ltd.
+
+A Chinese-language technical note on the porting path, renderer/audio trade-offs, validation limits and reusable parts is in [docs/TECHNICAL-NOTES.md](docs/TECHNICAL-NOTES.md).
 
 **Code lineage and attribution.** NSBridge is a continuation of existing work, not a from-scratch engine. It builds on Electronic Arts' GPLv3 Generals / Zero Hour source, community work from TheSuperHackers/GeneralsGameCode and fbraz3/GeneralsX, and the [MYSOREZ/GeneralsZH-Android-Port](https://github.com/MYSOREZ/GeneralsZH-Android-Port) Zero Hour working-tree snapshot (base commit `aeaaf33727eef5e4ba4ab11ccc9a3f7a75867a7e`), including OHOS changes already present in that base. The repository is maintained by NitrogenSnow as a continuing developer; the maintainer is not the technical owner of the original engine or of all upstream code and does not represent Electronic Arts, Huawei or any upstream project. Upstream copyright, attribution and licences remain with their respective holders. NSBridge modifications are provided under GPLv3 with Electronic Arts' additional terms. On OHOS the renderer is the statically linked `d3d8gles` (Direct3D 8 to GLES3); DXVK is used only for native DirectX headers and is not built or linked.
 
