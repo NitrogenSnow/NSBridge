@@ -63,6 +63,34 @@
   #endif
 #endif
 #include <locale.h>
+#include <stdio.h>
+
+// GeneralsX @bugfix OHOS port 23/12/2026 Wide printf needs a UTF-8 thread locale to
+// format non-ASCII text. OHOS does not accept the bare locale name "UTF-8" (it supports
+// C, C.UTF-8, en_US, en_US.UTF-8, zh_CN and zh_CN.UTF-8 instead). When the locale
+// creation failed, formatting Chinese strings returned -1 and left the result empty:
+// drawable captions (building progress), the superweapon countdown names and the
+// power description were all blank while ASCII-only formatted text still worked.
+// Try the known UTF-8 names and keep the first one the platform accepts.
+static locale_t gxWidePrintfLocale()
+{
+	static locale_t s_locale = []() -> locale_t
+	{
+		const char *candidates[] = { "C.UTF-8", "C.utf8", "UTF-8", "en_US.UTF-8", "zh_CN.UTF-8" };
+		for ( size_t i = 0; i < ARRAY_SIZE( candidates ); ++i )
+		{
+			locale_t candidate = newlocale( LC_CTYPE_MASK, candidates[i], (locale_t)0 );
+			if ( candidate != (locale_t)0 )
+			{
+				fprintf( stderr, "[locale] wide printf locale %s\n", candidates[i] );
+				return candidate;
+			}
+		}
+		fprintf( stderr, "[locale] WARNING: no UTF-8 locale for wide printf; non-ASCII formatted text may be empty\n" );
+		return (locale_t)0;
+	}();
+	return s_locale;
+}
 
 static Bool isWidePrintfDigit(WideChar ch)
 {
@@ -554,12 +582,16 @@ void UnicodeString::format_va(const WideChar* format, va_list args)
 	// (returns -1 for any format string containing e.g. Cyrillic). Use a UTF-8 locale for
 	// the duration of the call so Cyrillic format strings pass through correctly.
 #ifndef _WIN32
-	static locale_t s_utf8_locale = newlocale(LC_CTYPE_MASK, "UTF-8", (locale_t)0);
-	locale_t old_locale = uselocale(s_utf8_locale);
+	locale_t widePrintfLocale = gxWidePrintfLocale();
+	const Bool haveWidePrintfLocale = widePrintfLocale != (locale_t)0;
+	locale_t old_locale = (locale_t)0;
+	if ( haveWidePrintfLocale )
+		old_locale = uselocale( widePrintfLocale );
 #endif
 	const int result = vswprintf(buf, sizeof(buf)/sizeof(WideChar), effectiveFormat, args);
 #ifndef _WIN32
-	uselocale(old_locale);
+	if ( haveWidePrintfLocale )
+		uselocale( old_locale );
 #endif
 	if (result >= 0)
 	{

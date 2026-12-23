@@ -48,18 +48,37 @@ if(SAGE_USE_OPENAL)
     endif()
 
     if(OHOS)
-        # GeneralsX @build OHOS port 20/12/2026 Baseline OHOS audio: link
-        # OpenAL Soft statically and keep only its always-available Null
-        # backend. OHOS has no upstream OpenAL backend yet, and the engine's
-        # OpenAL manager handles a silent device gracefully.
+        # GeneralsX @feature OHOS port 22/12/2026 Real OHOS audio. OpenAL Soft has
+        # no OHOS-native backend, but SDL3 does: its OHAudio driver talks to
+        # OH_AudioRenderer. Enable OpenAL Soft's SDL3 backend, which drives that
+        # same SDL audio subsystem (the window/input libSDL3.so is already
+        # packaged with the HAP). OpenAL excludes Null from default backend
+        # selection, so SDL3 must open; if it cannot, alcOpenDevice fails and the
+        # engine turns audio off instead of pretending to output sound.
+        #
+        # OpenAL's top-level CMakeLists calls find_package(SDL3). SDL3 itself is
+        # built earlier in this same CMake project by FetchContent, which already
+        # defines SDL3::SDL3. The build-tree SDL3Config.cmake includes export()-
+        # generated target files that CMake refuses to include() twice in one
+        # project, so point find_package at the tiny wrapper next to this file:
+        # it only reports the already-defined target and sets SDL3_FOUND.
+        if(NOT TARGET SDL3::SDL3)
+            message(FATAL_ERROR "OHOS OpenAL SDL3 backend needs SDL3 (SAGE_USE_SDL3=ON)")
+        endif()
+        set(SDL3_DIR "${CMAKE_CURRENT_LIST_DIR}/ohos-sdl3" CACHE PATH
+            "SDL3 package config wrapper for the OHOS OpenAL SDL3 backend" FORCE)
         set(LIBTYPE STATIC CACHE STRING "OpenAL library type" FORCE)
+        # Linked directly into libmain.so; the install/export rules would only
+        # fail CMake generation (SDL3::SDL3 is not in OpenAL's export set).
+        set(ALSOFT_INSTALL OFF CACHE BOOL "Do not install OpenAL on OHOS" FORCE)
         set(ALSOFT_DLOPEN OFF CACHE BOOL "Disable dlopen on OHOS" FORCE)
         foreach(_alsoft_backend
                 PIPEWIRE PULSEAUDIO ALSA OSS SOLARIS SNDIO WINMM DSOUND WASAPI
-                OTHERIO JACK COREAUDIO OBOE OPENSL PORTAUDIO SDL3 SDL2 WAVE)
+                OTHERIO JACK COREAUDIO OBOE OPENSL PORTAUDIO SDL2 WAVE)
             set(ALSOFT_BACKEND_${_alsoft_backend} OFF CACHE BOOL
                 "Disable ${_alsoft_backend} backend on OHOS" FORCE)
         endforeach()
+        set(ALSOFT_BACKEND_SDL3 ON CACHE BOOL "Use SDL3 audio backend on OHOS" FORCE)
     endif()
 
     FetchContent_MakeAvailable(openal_soft)

@@ -42,6 +42,8 @@
 #include "GameClient/MapUtil.h"
 #include "GameLogic/GameLogic.h"
 
+#include <stdio.h>
+
 //-------------------------------------------------------------------------------------------------
 void W3DCameoMovieDraw( GameWindow *window, WinInstanceData *instData )
 {
@@ -102,6 +104,30 @@ Real logN(Real value, Real logBase)
 	return (Real)log10(value)/ log10(logBase);
 }
 
+// GeneralsX @diagnostic OHOS port 23/12/2026 The power meter is invisible on the tablet.
+// Log the first in-game draw and the first draw with non-zero energy once, including the
+// window's actual screen rectangle and whether the mapped images resolved. This separates
+// "draw callback never runs / window is off screen / images are missing" from "the player
+// simply has no production and no consumption yet", which draws nothing at all.
+static void gxPowerDrawDiagnostic( const char *tag, GameWindow *window, Player *player,
+	const Image *slider, const Image *centerGreen, const Image *centerYellow, const Image *centerRed )
+{
+	ICoord2D pos = { 0, 0 };
+	ICoord2D size = { 0, 0 };
+	window->winGetScreenPosition( &pos.x, &pos.y );
+	window->winGetSize( &size.x, &size.y );
+	Energy *energy = player ? player->getEnergy() : nullptr;
+	fprintf( stderr,
+		"[GX-POWER] %s window=(%d,%d) %dx%d player=%p energy=%p production=%d consumption=%d "
+		"slider=%p green=%p yellow=%p red=%p hidden=%d\n",
+		tag, pos.x, pos.y, size.x, size.y,
+		static_cast<const void *>(player), static_cast<const void *>(energy),
+		energy ? energy->getProduction() : -1, energy ? energy->getConsumption() : -1,
+		static_cast<const void *>(slider), static_cast<const void *>(centerGreen),
+		static_cast<const void *>(centerYellow), static_cast<const void *>(centerRed),
+		window->winIsHidden() );
+}
+
 //-------------------------------------------------------------------------------------------------
 /** Temporary power meter drawing ... there are some problems with this meter, that is
 	* what to do when the player doesn't have power, builds a building before a power plant
@@ -125,11 +151,50 @@ void W3DPowerDraw( GameWindow *window, WinInstanceData *instData )
 	static const Image *slider = TheMappedImageCollection->findImageByName("PowerBarSlider");
 	Player* player = TheControlBar->getCurrentlyViewedPlayer();
 
+	{
+		static Bool s_missingPlayerLogged = FALSE;
+		if( TheGameLogic && TheGameLogic->isInGame() && player == nullptr && !s_missingPlayerLogged )
+		{
+			s_missingPlayerLogged = TRUE;
+			gxPowerDrawDiagnostic( "player missing", window, player, slider,
+				centerBarGreen, centerBarYellow, centerBarRed );
+		}
+	}
 	if(!player || !TheGlobalData)
 		return;
 	Energy *energy = player->getEnergy();
 	if( energy == nullptr )
+	{
+		static Bool s_missingEnergyLogged = FALSE;
+		if( TheGameLogic && TheGameLogic->isInGame() && !s_missingEnergyLogged )
+		{
+			s_missingEnergyLogged = TRUE;
+			gxPowerDrawDiagnostic( "energy missing", window, player, slider,
+				centerBarGreen, centerBarYellow, centerBarRed );
+		}
 		return;
+	}
+
+	{
+		static Bool s_firstGameDrawLogged = FALSE;
+		static Bool s_firstNonZeroEnergyLogged = FALSE;
+		if( TheGameLogic && TheGameLogic->isInGame() )
+		{
+			if( !s_firstGameDrawLogged )
+			{
+				s_firstGameDrawLogged = TRUE;
+				gxPowerDrawDiagnostic( "first in-game draw", window, player, slider,
+					centerBarGreen, centerBarYellow, centerBarRed );
+			}
+			if( !s_firstNonZeroEnergyLogged &&
+				( energy->getProduction() > 0 || energy->getConsumption() > 0 ) )
+			{
+				s_firstNonZeroEnergyLogged = TRUE;
+				gxPowerDrawDiagnostic( "first non-zero energy draw", window, player, slider,
+					centerBarGreen, centerBarYellow, centerBarRed );
+			}
+		}
+	}
 
 	Int consumption = energy->getConsumption();
 	Int production = energy->getProduction();

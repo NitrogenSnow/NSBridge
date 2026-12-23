@@ -29,7 +29,7 @@
 
 ## 发布准备中进行的修改（2026-12-22）
 
-以下是 NSBridge 在发布准备阶段相对工作树快照所做的修改；除此之外没有为发布改变游戏操作或引擎行为。
+以下是 NSBridge 在发布准备阶段相对工作树快照所做的修改；该阶段没有为发布改变游戏操作或引擎行为。后续操作适配更新另见下一节。
 
 ### 应用可见身份
 
@@ -55,6 +55,17 @@
 - 新增 `tools/ohos-ffmpeg/` 下的 FFmpeg 工具链包装器，改为通过 `DEVECO_HOME` 解析 DevEco Studio 工具链。
 - 新增仓库根目录的 `.gitignore`、`.gitattributes`、`README.md`、`LICENSE.md`、`THIRD-PARTY-NOTICES.md`，以及 `docs/` 与 `third_party/licenses/`。
 - 新增 `engine/README.md` 和 `ohos-app/README.md` 作为仓库入口说明。基座原先的 Android 项目根 README 没有带入本仓库。
+
+## 操作适配更新（2026-12-22/23）
+
+2026-12-22/23 的操作适配迭代已从开发工作区同步到本源码快照，用于开发环境的 arm64-v8a 真机测试；这不表示已经发布可安装 HAP。
+
+- 新增 `engine/Core/GameEngine/Include/GameClient/TouchHudLayout.h`：保存 0-9、X、路线共 12 个 HUD 触控按钮的偏移，Options.ini 使用 `GXHudLayout`。
+- 新增 `TouchHudButtons.h` 和 `TouchPlacementCancel.h`：共享 HUD 触控按钮几何和建造摆放取消按钮几何。
+- 修改 `engine/Core/GameEngineDevice/Source/SDL3GameEngine.cpp`、`engine/Core/Main/SDL3Main.cpp`、`engine/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DInGameUI.cpp`、`OptionsMenu.cpp`：OHOS 触控输入、HUD 按钮绘制、布局编辑和选项开关等。
+- 修改 `engine/Core/GameEngine/Source/Common/System/UnicodeString.cpp` 和 `W3DControlBar.cpp`：区域设置下的宽字符格式化和控制栏相关修复。
+- 修改 `engine/cmake/openal.cmake`，新增 `engine/cmake/ohos-sdl3/SDL3Config.cmake`：OpenAL Soft 的 SDL3 音频后端配置。
+- 本轮更新不包含 HAP、预编译库、游戏数据、签名或演示视频；部分操作项仍在迭代。
 
 ## 发布前排除的内容
 

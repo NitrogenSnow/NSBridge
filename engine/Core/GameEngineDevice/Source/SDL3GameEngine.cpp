@@ -50,6 +50,9 @@
 #include "Common/NameKeyGenerator.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/Drawable.h"
+#include "GameClient/TouchPlacementCancel.h"
+#include "GameClient/TouchHudButtons.h"
+#include "Common/OptionPreferences.h"
 #include "W3DDevice/GameLogic/W3DGameLogic.h"
 #include "W3DDevice/GameClient/W3DGameClient.h"
 #include "W3DDevice/Common/W3DModuleFactory.h"
@@ -395,6 +398,54 @@ static bool SDLCALL mobileLifecycleWatcher(void *userdata, SDL_Event *event)
 // tap vs. drag, no timer involved, matching how every ordinary Android touch
 // UI (not just this engine) already disambiguates the two.
 // ---------------------------------------------------------------------------
+
+#if defined(__OHOS__)
+// GeneralsX @feature OHOS port 23/12/2026 State of the HUD touch buttons (0-9 army row,
+// X scatter, waypoint). The draw pass reads s_gxHudTouchPressed through
+// gxTouchHudButtonsGetPressed(); the handler below owns the rest.
+static SDL_FingerID s_gxHudTouchFinger = 0;
+static Bool s_gxHudTouchCaptured = FALSE;
+static Int s_gxHudTouchButton = -1;
+static Int s_gxHudTouchPressed = -1;
+static Bool s_gxHudTouchEditing = FALSE;
+static Bool s_gxHudTouchDragMoved = FALSE;
+static float s_gxHudTouchStartX = 0.0f;
+static float s_gxHudTouchStartY = 0.0f;
+static float s_gxHudTouchStartOffX = 0.0f;
+static float s_gxHudTouchStartOffY = 0.0f;
+static float s_gxHudTouchBaseCx = 0.0f;
+static float s_gxHudTouchBaseCy = 0.0f;
+static float s_gxHudTouchRadius = 0.0f;
+static float s_gxHudTouchScreenW = 0.0f;
+static float s_gxHudTouchScreenH = 0.0f;
+static const int GX_HUD_EDIT_SWALLOW_MAX = 8;
+static SDL_FingerID s_gxHudEditSwallowed[GX_HUD_EDIT_SWALLOW_MAX] = {};
+static int s_gxHudEditSwallowCount = 0;
+
+Int gxTouchHudButtonsGetPressed()
+{
+	return s_gxHudTouchPressed;
+}
+
+// GeneralsX @feature OHOS port 23/12/2026 Persist one free placement of the 12
+// custom HUD buttons. Options.ini is read and written through OptionPreferences
+// so every other preference is preserved; the toggle that enables the editor is
+// deliberately session-only, while the positions themselves survive a restart.
+void gxHudLayoutSave()
+{
+	OptionPreferences pref;
+	char offsets[512];
+	GXHudLayout::serialize( offsets, sizeof( offsets ) );
+	AsciiString value;
+	value = offsets;
+	pref["GXHudLayout"] = value;
+	const Bool saved = pref.write();
+	setenv( "GX_HUD_LAYOUT", offsets, 1 );
+	fprintf( stderr, "[GX-HUD] layout %s (%s)\n", saved ? "saved" : "save FAILED", offsets );
+	fflush( stderr );
+}
+#endif
+
 namespace {
 
 struct TouchState {
@@ -495,6 +546,12 @@ struct TouchState {
 TouchState s_touch;
 
 const Uint64 LONG_PRESS_MS = 600;
+
+// GeneralsX @tweak OHOS port 22/12/2026 The user asked for the in-game
+// long-press cancel (back out of an armed command/pending order, or deselect)
+// to respond sooner. UI description read-holds and the shell's right-click
+// long press keep LONG_PRESS_MS above.
+const Uint64 CANCEL_LONG_PRESS_MS = 400;
 
 // GeneralsX @feature Android port 02/08/2026 Area-selection's hold-then-drag
 // threshold is deliberately its own (shorter) constant, not LONG_PRESS_MS --
@@ -597,6 +654,7 @@ const float ZOOM_PX_PER_TICK = 40.0f; // calibration only -- see ZOOM_HEIGHT_PER
 const float ZOOM_HEIGHT_PER_PIXEL = (float)View::ZoomHeightPerSecond / ZOOM_PX_PER_TICK;
 
 void applyCameraPan(float fromPxX, float fromPxY, float toPxX, float toPxY);
+Bool touchPointBelongsToUi(Real px, Real py);
 
 // GeneralsX @feature OHOS port 21/12/2026 Right-hand touch control dock --------------------
 //
@@ -624,6 +682,11 @@ namespace
 		Bool hasLastTap = FALSE;
 		Uint64 lastTapTicks = 0;
 		float lastTapX = 0.0f, lastTapY = 0.0f;
+		// Invisible-stick finger that has landed but has not yet moved past the
+		// tap dead zone. Its down and sub-threshold motions are allowed through
+		// to the normal tap/long-press path; once it drags, the stick claims it.
+		SDL_FingerID vjoyCandidate = 0;
+		Bool vjoyCandidateActive = FALSE;
 		// Fingers that first landed in the strip while another dock touch was active.
 		// Their whole gesture is swallowed so the game never sees a down without its up.
 		static const int SWALLOW_MAX = 4;
@@ -636,9 +699,33 @@ namespace
 	const float GX_DOCK_DOUBLE_TAP_PX = 80.0f;
 	const float GX_DOCK_STICK_HIT = 1.22f;     // hit radius, multiple of the base disc
 	const float GX_DOCK_DEAD_ZONE = 0.10f;     // fraction of full deflection
-	// GeneralsX @tweak OHOS port 21/12/2026 Raised from 0.85 at the user's request:
-	// keep the same dead zone and linear response, just make full-tilt camera panning faster.
-	const float GX_DOCK_SPEED_HEIGHT = 1.10f;  // camera pan speed: screen-heights per second at full tilt
+	// GeneralsX @tweak OHOS port 22/12/2026 Raised from 1.10 to 4.40 at the
+	// user's request, then lowered to 3.60 after playtesting asked for it to be
+	// a little slower. The dead zone and linear response are unchanged, so
+	// speed still grows with distance from the stick centre.
+	const float GX_DOCK_SPEED_HEIGHT = 3.60f;  // camera pan speed: screen-heights per second at full tilt
+
+	// GeneralsX @feature OHOS port 22/12/2026 Invisible bottom-left virtual joystick.
+	//
+	// TouchDock_GetStrip() only exists when the window has spare width next to the
+	// aspect-fitted game picture. On a 16:10 tablet the picture fills the panel, so
+	// that strip (and its visible stick) is unreachable. In that layout an invisible
+	// stick lives in the bottom-left quarter of the picture: the touch-down point is
+	// its centre, dragging away from it sets the pan direction, and speed grows
+	// linearly with distance from the touch-down centre. UI touches (control bar,
+	// minimap, dialogs) and armed-command touches are never claimed. The stick
+	// only claims a finger after it drags past the tap threshold, so a tap or
+	// long-press in the zone still reaches the normal select/order/placement
+	// path. Building placement is explicitly allowed to pan from this zone too:
+	// a drag pans, a tap still places the pending building.
+	const float GX_VJOY_ZONE_WIDTH = 0.50f;
+	const float GX_VJOY_ZONE_HEIGHT = 0.50f;
+	// GeneralsX @tweak OHOS port 22/12/2026 Playtesting found max speed was
+	// reached after only a short slide. Give the invisible stick a much larger
+	// full-deflection radius (0.105H -> 0.18H); the 3.60 max speed, linear ramp
+	// and 10% dead zone are unchanged. On a 1600px-high picture this moves full
+	// tilt from ~168px to ~288px from the touch-down point.
+	const float GX_VJOY_MAX_TRAVEL_HEIGHT = 0.18f;
 
 	Bool gxTouchDockGameplay()
 	{
@@ -703,6 +790,663 @@ namespace
 		s_dock.stickY = dy / maxTravel;
 	}
 
+	// Convert SDL's normalized window touch into the game's logical-pixel space.
+	// Same mapping as handleTouchEvent() below, needed here because the invisible
+	// stick's zone and UI hit-test both live in game coordinates.
+	void gxTouchDockToLogical(SDL_Window *window, const SDL_Event &event, float &x, float &y)
+	{
+		int winW = 0, winH = 0;
+		SDL_GetWindowSize(window, &winW, &winH);
+		x = event.tfinger.x * (float)winW;
+		y = event.tfinger.y * (float)winH;
+		int pbX = 0, pbY = 0, pbW = 0, pbH = 0;
+		if (DX8Wrapper::Pillarbox_Get_Rect(pbX, pbY, pbW, pbH) && pbW > 0 && pbH > 0 && TheDisplay != nullptr)
+		{
+			x = (x - (float)pbX) * ((float)TheDisplay->getWidth() / (float)pbW);
+			y = (y - (float)pbY) * ((float)TheDisplay->getHeight() / (float)pbH);
+		}
+		else if (TheDisplay != nullptr && TheDisplay->getWidth() > 0 && TheDisplay->getHeight() > 0)
+		{
+			x = event.tfinger.x * (float)TheDisplay->getWidth();
+			y = event.tfinger.y * (float)TheDisplay->getHeight();
+		}
+	}
+
+	Bool gxVirtualJoystickCaptures(float x, float y)
+	{
+		if (TheDisplay == nullptr || TheInGameUI == nullptr) return FALSE;
+		const float displayW = (float)TheDisplay->getWidth();
+		const float displayH = (float)TheDisplay->getHeight();
+		if (displayW <= 0.0f || displayH <= 0.0f) return FALSE;
+		if (x < 0.0f || y < 0.0f || x > displayW || y > displayH) return FALSE;
+		if (x > displayW * GX_VJOY_ZONE_WIDTH) return FALSE;
+		if (y < displayH * (1.0f - GX_VJOY_ZONE_HEIGHT)) return FALSE;
+		// Armed commands own battlefield touches (aiming/firing). Never steal
+		// those. Building placement used to be excluded here too, but the user
+		// asked for the left zone to keep panning the camera while placing; the
+		// tap-vs-drag split in gxVirtualJoystickHandleEvent keeps single-tap
+		// placement working.
+		if (TheInGameUI->getGUICommand() != nullptr)
+			return FALSE;
+		if (touchPointBelongsToUi(x, y)) return FALSE;
+		return TRUE;
+	}
+
+	void gxVirtualJoystickUpdateStick(float x, float y)
+	{
+		if (TheDisplay == nullptr || TheDisplay->getHeight() <= 0)
+		{
+			s_dock.stickX = s_dock.stickY = 0.0f;
+			return;
+		}
+		const float maxTravel = (float)TheDisplay->getHeight() * GX_VJOY_MAX_TRAVEL_HEIGHT;
+		if (maxTravel <= 0.0f)
+		{
+			s_dock.stickX = s_dock.stickY = 0.0f;
+			return;
+		}
+		float dx = x - s_dock.downX;
+		float dy = y - s_dock.downY;
+		const float len = SDL_sqrtf(dx * dx + dy * dy);
+		if (len > maxTravel)
+		{
+			dx *= maxTravel / len;
+			dy *= maxTravel / len;
+		}
+		s_dock.stickX = dx / maxTravel;
+		s_dock.stickY = dy / maxTravel;
+	}
+
+	// GeneralsX @feature OHOS port 22/12/2026 Event handler for the invisible
+	// bottom-left stick used when the strip dock has no room. It shares the dock
+	// state so gxTouchDockFrame() applies the same per-frame pan and speed ramp.
+	Bool gxVirtualJoystickHandleEvent(SDL_Window *window, const SDL_Event &event)
+	{
+		const SDL_FingerID id = event.tfinger.fingerID;
+		float x = 0.0f, y = 0.0f;
+		gxTouchDockToLogical(window, event, x, y);
+
+		// A finger already claimed by the stick keeps the camera pan no matter
+		// where it slides, including over the minimap/control bar. This is what
+		// makes starting a pan in the left zone and drifting onto minimap UI
+		// safe: the gesture's owner never changes mid-drag.
+		if (s_dock.primaryActive && s_dock.joystick && id == s_dock.primary)
+		{
+			if (event.type == SDL_EVENT_FINGER_MOTION)
+			{
+				const float mx = x - s_dock.lastX;
+				const float my = y - s_dock.lastY;
+				s_dock.travel += SDL_sqrtf(mx * mx + my * my);
+				s_dock.lastX = x;
+				s_dock.lastY = y;
+				gxVirtualJoystickUpdateStick(x, y);
+				return TRUE;
+			}
+			if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+			{
+				s_dock.primaryActive = FALSE;
+				s_dock.joystick = FALSE;
+				s_dock.menuButton = FALSE;
+				s_dock.stickX = s_dock.stickY = 0.0f;
+				s_dock.lastApplyNs = 0;
+				gxTouchDockRemoveSwallowed(id);
+				return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (event.type == SDL_EVENT_FINGER_DOWN)
+		{
+			// Another finger while a tap candidate is pending means a normal
+			// two-finger gesture; drop the candidate and let the normal path
+			// own both fingers.
+			if (s_dock.vjoyCandidateActive && id != s_dock.vjoyCandidate)
+			{
+				s_dock.vjoyCandidateActive = FALSE;
+				s_dock.vjoyCandidate = 0;
+				return FALSE;
+			}
+			if (s_dock.vjoyCandidateActive || s_dock.primaryActive)
+				return FALSE;
+			if (s_touch.phase != TouchState::IDLE && s_touch.phase != TouchState::MOMENTUM)
+				return FALSE;
+			if (!gxTouchDockGameplay() || !gxVirtualJoystickCaptures(x, y))
+				return FALSE;
+			// Do not consume the down. Let the normal handler set up PENDING
+			// (and placement ghost movement if relevant) so a tap/long-press
+			// still becomes the normal select, order, cancel or place action.
+			s_dock.vjoyCandidate = id;
+			s_dock.vjoyCandidateActive = TRUE;
+			return FALSE;
+		}
+
+		if (event.type == SDL_EVENT_FINGER_MOTION)
+		{
+			if (!s_dock.vjoyCandidateActive || id != s_dock.vjoyCandidate)
+				return FALSE;
+			if (s_touch.phase != TouchState::PENDING)
+			{
+				// The down routed the normal path elsewhere (rotation handle,
+				// armed aim, UI, two-finger gesture): it owns this touch.
+				s_dock.vjoyCandidateActive = FALSE;
+				s_dock.vjoyCandidate = 0;
+				return FALSE;
+			}
+			const float moved = SDL_fabsf(x - s_touch.downX) + SDL_fabsf(y - s_touch.downY);
+			if (moved < TAP_DEAD_ZONE_PX)
+			{
+				// Let the normal PENDING path track the pre-drag motion (and,
+				// during placement, carry the ghost under the finger). It has
+				// not crossed its own threshold yet, so nothing has committed.
+				return FALSE;
+			}
+
+			// Crossed the tap threshold: claim the touch as a camera stick and
+			// return the normal gesture machine to IDLE. PENDING has not sent
+			// any mouse button, so this only cancels tracking; a pending
+			// building ghost stays where it is and can still be placed by the
+			// next tap.
+			gxTouchDockAddSwallowed(id);
+			s_dock.primary = id;
+			s_dock.primaryActive = TRUE;
+			s_dock.joystick = TRUE;
+			s_dock.menuButton = FALSE;
+			s_dock.downX = s_touch.downX;
+			s_dock.downY = s_touch.downY;
+			s_dock.lastX = x;
+			s_dock.lastY = y;
+			s_dock.travel = 0.0f;
+			s_dock.downTicks = s_touch.downTicks;
+			s_dock.stickX = s_dock.stickY = 0.0f;
+			s_dock.lastApplyNs = SDL_GetTicksNS();
+			s_dock.vjoyCandidateActive = FALSE;
+			s_dock.vjoyCandidate = 0;
+			s_touch.phase = TouchState::IDLE;
+			s_touch.finger1 = 0;
+			s_touch.finger2 = 0;
+			s_touch.listBox = nullptr;
+			s_touch.placementTouch = FALSE;
+			s_touch.deferredPress = FALSE;
+			gxVirtualJoystickUpdateStick(x, y);
+			return TRUE;
+		}
+
+		if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+		{
+			if (s_dock.vjoyCandidateActive && id == s_dock.vjoyCandidate)
+			{
+				// No drag: this is a normal tap/long-press. Let the normal
+				// PENDING release resolve it, including placement taps and the
+				// shortened long-press cancel.
+				s_dock.vjoyCandidateActive = FALSE;
+				s_dock.vjoyCandidate = 0;
+				return FALSE;
+			}
+			return FALSE;
+		}
+		return FALSE;
+	}
+
+	// GeneralsX @feature OHOS port 22/12/2026 Minimap touch controls.
+	//
+	// A touch that starts on the radar is consumed by this handler for its whole
+	// lifetime: a tap looks at the tapped point, and dragging keeps looking at
+	// the finger as it moves (the radar's view rectangle follows the camera).
+	// This deliberately replaces the old "tap = issue a move order" behaviour on
+	// the minimap; the user asked for tap-to-look and minimap drag-to-pan. A
+	// gesture that started in the battlefield joystick zone is owned by the
+	// joystick state and is never stolen here, so sliding onto the minimap does
+	// not break a camera pan.
+	struct GXTouchRadarState
+	{
+		SDL_FingerID primary = 0;
+		Bool primaryActive = FALSE;
+		static const int SWALLOW_MAX = 4;
+		SDL_FingerID swallowed[SWALLOW_MAX] = {};
+		int swallowCount = 0;
+	};
+	GXTouchRadarState s_radar;
+
+	Bool gxTouchRadarSwallowed(SDL_FingerID id)
+	{
+		for (int i = 0; i < s_radar.swallowCount; ++i)
+			if (s_radar.swallowed[i] == id)
+				return TRUE;
+		return FALSE;
+	}
+
+	void gxTouchRadarAddSwallowed(SDL_FingerID id)
+	{
+		if (!gxTouchRadarSwallowed(id) && s_radar.swallowCount < GXTouchRadarState::SWALLOW_MAX)
+			s_radar.swallowed[s_radar.swallowCount++] = id;
+	}
+
+	void gxTouchRadarRemoveSwallowed(SDL_FingerID id)
+	{
+		for (int i = 0; i < s_radar.swallowCount; ++i)
+		{
+			if (s_radar.swallowed[i] == id)
+			{
+				s_radar.swallowed[i] = s_radar.swallowed[--s_radar.swallowCount];
+				return;
+			}
+		}
+	}
+
+	Bool gxPointOnRadar(float x, float y)
+	{
+		if (TheRadar == nullptr || TheWindowManager == nullptr)
+			return FALSE;
+		for (GameWindow *win = TheWindowManager->getWindowForInputAt((Int)x, (Int)y);
+		     win != nullptr;
+		     win = win->winGetParent())
+		{
+			if (TheRadar->isRadarWindow(win))
+				return TRUE;
+		}
+		return FALSE;
+	}
+
+	Bool gxTouchRadarHandleEvent(SDL_Window *window, const SDL_Event &event)
+	{
+#if defined(__OHOS__)
+		if (window == nullptr)
+			return FALSE;
+		const SDL_FingerID id = event.tfinger.fingerID;
+		float x = 0.0f, y = 0.0f;
+		gxTouchDockToLogical(window, event, x, y);
+
+		if (s_radar.primaryActive && id == s_radar.primary)
+		{
+			if (event.type == SDL_EVENT_FINGER_MOTION)
+			{
+				TouchInput::lookAtRadarPoint((Int)x, (Int)y);
+				return TRUE;
+			}
+			if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+			{
+				s_radar.primaryActive = FALSE;
+				s_radar.primary = 0;
+				gxTouchRadarRemoveSwallowed(id);
+				return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (event.type == SDL_EVENT_FINGER_DOWN)
+		{
+			if (!gxTouchDockGameplay())
+				return FALSE;
+			if (s_radar.primaryActive)
+			{
+				// Extra finger during a minimap drag: swallow it only when it
+				// lands on the radar, so it cannot turn into a move order.
+				if (gxPointOnRadar(x, y))
+				{
+					gxTouchRadarAddSwallowed(id);
+					return TRUE;
+				}
+				return FALSE;
+			}
+			if (!TouchInput::lookAtRadarPoint((Int)x, (Int)y))
+				return FALSE;
+			s_radar.primary = id;
+			s_radar.primaryActive = TRUE;
+			gxTouchRadarAddSwallowed(id);
+			return TRUE;
+		}
+
+		if (gxTouchRadarSwallowed(id))
+		{
+			if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+				gxTouchRadarRemoveSwallowed(id);
+			return TRUE;
+		}
+		return FALSE;
+#else
+		(void)window;
+		(void)event;
+		return FALSE;
+#endif
+	}
+
+	// GeneralsX @feature OHOS port 22/12/2026 The small red cancel pad drawn
+	// by W3DInGameUI while a building/defense placement is pending. It cancels
+	// on release inside the pad, so brushing past it does not abort placement.
+	SDL_FingerID s_placeCancelFinger = 0;
+	Bool s_placeCancelActive = FALSE;
+
+	Bool gxTouchPlacementCancelHandleEvent(SDL_Window *window, const SDL_Event &event)
+	{
+#if defined(__OHOS__)
+		if (window == nullptr)
+			return FALSE;
+		const SDL_FingerID id = event.tfinger.fingerID;
+		float x = 0.0f, y = 0.0f;
+		gxTouchDockToLogical(window, event, x, y);
+
+		if (s_placeCancelActive && id == s_placeCancelFinger)
+		{
+			if (event.type == SDL_EVENT_FINGER_MOTION)
+				return TRUE;
+			if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED)
+			{
+				const bool canceled = (event.type == SDL_EVENT_FINGER_CANCELED);
+				if (!canceled && TheDisplay != nullptr && TheInGameUI != nullptr &&
+				    gxTouchDockGameplay() && TheInGameUI->getPendingPlaceType() != nullptr &&
+				    !touchPointBelongsToUi(x, y))
+				{
+					const GXPlacementCancelButton b = gxPlacementCancelButtonGeometry(
+						(float)TheDisplay->getWidth(), (float)TheDisplay->getHeight());
+					const float dx = x - b.cx;
+					const float dy = y - b.cy;
+					if (dx * dx + dy * dy <= b.hitRadius * b.hitRadius)
+					{
+						TheInGameUI->placeBuildAvailable(nullptr, nullptr);
+						TheInGameUI->setPreventLeftClickDeselectionInAlternateMouseModeForOneClick(FALSE);
+						TheInGameUI->clearTouchAimPoint();
+					}
+				}
+				s_placeCancelActive = FALSE;
+				s_placeCancelFinger = 0;
+				return TRUE;
+			}
+			return FALSE;
+		}
+
+		if (event.type == SDL_EVENT_FINGER_DOWN && !s_placeCancelActive &&
+		    TheDisplay != nullptr && TheInGameUI != nullptr && gxTouchDockGameplay() &&
+		    TheInGameUI->getPendingPlaceType() != nullptr && !touchPointBelongsToUi(x, y))
+		{
+			const GXPlacementCancelButton b = gxPlacementCancelButtonGeometry(
+				(float)TheDisplay->getWidth(), (float)TheDisplay->getHeight());
+			const float dx = x - b.cx;
+			const float dy = y - b.cy;
+			if (dx * dx + dy * dy <= b.hitRadius * b.hitRadius)
+			{
+				s_placeCancelFinger = id;
+				s_placeCancelActive = TRUE;
+				return TRUE;
+			}
+		}
+		return FALSE;
+#else
+		(void)window;
+		(void)event;
+		return FALSE;
+#endif
+	}
+
+#if defined(__OHOS__)
+	// The buttons' actions, all through the ordinary message/InGameUI paths a keyboard
+	// player's equivalent would use. A tap on 0-9 assigns the current selection; with no
+	// selection it recalls that group if it has live units, matching the two uses of a
+	// control group. X sends the scatter order. The waypoint button toggles the engine's
+	// waypoint mode (the touch equivalent of holding Alt); while it is on, every tapped
+	// point is queued as a waypoint, and switching it off then tapping a destination gives
+	// the final move that executes the queued path.
+	void gxTouchHudButtonsActivate( Int button )
+	{
+		if( TheInGameUI == nullptr || TheMessageStream == nullptr )
+			return;
+		if( button >= GX_HUD_TOUCH_GROUP_FIRST && button <= GX_HUD_TOUCH_GROUP_LAST )
+		{
+			const Bool assign = TheInGameUI->areSelectedObjectsControllable();
+			if( assign )
+				TheMessageStream->appendMessage(
+					(GameMessage::Type)( GameMessage::MSG_META_CREATE_TEAM0 + button ) );
+			else if( !gxHudTouchGroupEmpty( button ) )
+				TheMessageStream->appendMessage(
+					(GameMessage::Type)( GameMessage::MSG_META_SELECT_TEAM0 + button ) );
+			fprintf( stderr, "[GX-HUD] group %d %s\n", button, assign ? "assign" : "select" );
+			fflush( stderr );
+			return;
+		}
+		switch( button )
+		{
+			case GX_HUD_TOUCH_SCATTER:
+				TheMessageStream->appendMessage( GameMessage::MSG_DO_SCATTER );
+				fprintf( stderr, "[GX-HUD] scatter\n" );
+				fflush( stderr );
+				break;
+			case GX_HUD_TOUCH_WAYPOINT:
+				if( TheInGameUI->isInWaypointMode() )
+				{
+					TheInGameUI->setWaypointMode( FALSE );
+					fprintf( stderr, "[GX-HUD] waypoint off\n" );
+				}
+				else if( TheInGameUI->areSelectedObjectsControllable() )
+				{
+					TheInGameUI->setWaypointMode( TRUE );
+					TheInGameUI->setForceAttackMode( FALSE );
+					fprintf( stderr, "[GX-HUD] waypoint on\n" );
+				}
+				fflush( stderr );
+				break;
+			default:
+				break;
+		}
+	}
+
+	Bool gxHudEditSwallowed( SDL_FingerID id )
+	{
+		for( int i = 0; i < s_gxHudEditSwallowCount; ++i )
+			if( s_gxHudEditSwallowed[i] == id )
+				return TRUE;
+		return FALSE;
+	}
+
+	void gxHudEditAddSwallowed( SDL_FingerID id )
+	{
+		if( !gxHudEditSwallowed( id ) && s_gxHudEditSwallowCount < GX_HUD_EDIT_SWALLOW_MAX )
+			s_gxHudEditSwallowed[s_gxHudEditSwallowCount++] = id;
+	}
+
+	void gxHudEditRemoveSwallowed( SDL_FingerID id )
+	{
+		for( int i = 0; i < s_gxHudEditSwallowCount; ++i )
+		{
+			if( s_gxHudEditSwallowed[i] == id )
+			{
+				s_gxHudEditSwallowed[i] = s_gxHudEditSwallowed[--s_gxHudEditSwallowCount];
+				return;
+			}
+		}
+	}
+
+	void gxHudTouchEditDragUpdate( float x, float y )
+	{
+		if( !s_gxHudTouchEditing || s_gxHudTouchScreenH <= 0.0f )
+			return;
+		const float dx = x - s_gxHudTouchStartX;
+		const float dy = y - s_gxHudTouchStartY;
+		if( !s_gxHudTouchDragMoved )
+		{
+			// Do not turn normal finger tremor into a saved one-pixel change.
+			const float threshold = 6.0f;
+			if( dx * dx + dy * dy < threshold * threshold )
+				return;
+			s_gxHudTouchDragMoved = TRUE;
+		}
+		const float screenW = s_gxHudTouchScreenW;
+		const float screenH = s_gxHudTouchScreenH;
+		float offX = s_gxHudTouchStartOffX + dx / screenH;
+		float offY = s_gxHudTouchStartOffY + dy / screenH;
+		// Keep the entire disc on the picture so a button can always be grabbed again.
+		float cx = s_gxHudTouchBaseCx + offX * screenH;
+		float cy = s_gxHudTouchBaseCy + offY * screenH;
+		const float radius = s_gxHudTouchRadius;
+		if( cx < radius )
+			cx = radius;
+		if( cx > screenW - radius )
+			cx = screenW - radius;
+		if( cy < radius )
+			cy = radius;
+		if( cy > screenH - radius )
+			cy = screenH - radius;
+		offX = ( cx - s_gxHudTouchBaseCx ) / screenH;
+		offY = ( cy - s_gxHudTouchBaseCy ) / screenH;
+		GXHudLayout::setOffset( s_gxHudTouchButton, offX, offY );
+	}
+
+	// GeneralsX @feature OHOS port 23/12/2026 Claim a finger that lands on one of the
+	// HUD buttons and consume its down/move/up so it never becomes a battlefield order or
+	// a control-bar press. As with the placement-cancel pad, the action fires only when the
+	// finger is released inside the same button, so brushing past does not activate it.
+	Bool gxTouchHudButtonsHandleEvent( SDL_Window *window, const SDL_Event &event )
+	{
+		if( window == nullptr || GXMouseModeEnabled() )
+			return FALSE;
+		const SDL_FingerID id = event.tfinger.fingerID;
+		float x = 0.0f, y = 0.0f;
+		gxTouchDockToLogical( window, event, x, y );
+		const Bool editingNow = GXHudLayout::editMode();
+		if( !editingNow && s_gxHudEditSwallowCount > 0 )
+			s_gxHudEditSwallowCount = 0;
+
+		// A touch that started on the battlefield while the layout editor owns the HUD
+		// stays swallowed until it lifts, so a near miss never turns into an order or a
+		// camera pan. Touches on the real UI are not swallowed, so the options screen and
+		// the control bar remain usable.
+		if( gxHudEditSwallowed( id ) )
+		{
+			if( event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED )
+				gxHudEditRemoveSwallowed( id );
+			return TRUE;
+		}
+
+		if( s_gxHudTouchCaptured )
+		{
+			if( id != s_gxHudTouchFinger )
+			{
+				if( s_gxHudTouchEditing && event.type == SDL_EVENT_FINGER_DOWN )
+					gxHudEditAddSwallowed( id );
+				return s_gxHudTouchEditing ? TRUE : FALSE;
+			}
+
+			Int bx = 0, by = 0, bw = 0, bh = 0;
+			const Bool active = gxHudTouchButtonsActive() && gxHudTouchBarRect( bx, by, bw, bh );
+			GXHudTouchGeometry geo = {};
+			if( active )
+			{
+				geo = gxHudTouchGeometry( (float)TheDisplay->getWidth(), (float)TheDisplay->getHeight(),
+					(float)bx, (float)by, (float)bw, (float)bh );
+			}
+
+			if( s_gxHudTouchEditing )
+			{
+				if( event.type == SDL_EVENT_FINGER_MOTION )
+				{
+					if( active )
+					{
+						gxHudTouchEditDragUpdate( x, y );
+						s_gxHudTouchPressed = s_gxHudTouchButton;
+					}
+					else
+					{
+						s_gxHudTouchPressed = -1;
+					}
+					return TRUE;
+				}
+				if( event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED )
+				{
+					const Bool canceled = event.type == SDL_EVENT_FINGER_CANCELED;
+					const Int button = s_gxHudTouchButton;
+					if( canceled )
+					{
+						GXHudLayout::setOffset( button, s_gxHudTouchStartOffX, s_gxHudTouchStartOffY );
+					}
+					else if( active )
+					{
+						gxHudTouchEditDragUpdate( x, y );
+					}
+					const Bool changed = s_gxHudTouchDragMoved &&
+						( fabsf( GXHudLayout::offsetX( button ) - s_gxHudTouchStartOffX ) > 0.00001f ||
+						  fabsf( GXHudLayout::offsetY( button ) - s_gxHudTouchStartOffY ) > 0.00001f );
+					if( !canceled && changed )
+					{
+						gxHudLayoutSave();
+						fprintf( stderr, "[GX-HUD] edit drag button=%d offset=(%d,%d)/1000H\n",
+							button,
+							(int)lroundf( GXHudLayout::offsetX( button ) * 1000.0f ),
+							(int)lroundf( GXHudLayout::offsetY( button ) * 1000.0f ) );
+						fflush( stderr );
+					}
+					s_gxHudTouchCaptured = FALSE;
+					s_gxHudTouchFinger = 0;
+					s_gxHudTouchButton = -1;
+					s_gxHudTouchPressed = -1;
+					s_gxHudTouchEditing = FALSE;
+					s_gxHudTouchDragMoved = FALSE;
+					return TRUE;
+				}
+				return TRUE;
+			}
+
+			if( event.type == SDL_EVENT_FINGER_MOTION )
+			{
+				s_gxHudTouchPressed = ( active && geo.valid &&
+					gxHudTouchHitTest( geo, x, y ) == s_gxHudTouchButton ) ? s_gxHudTouchButton : -1;
+				return TRUE;
+			}
+			if( event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED )
+			{
+				const Bool fire = event.type == SDL_EVENT_FINGER_UP && active && geo.valid &&
+					gxHudTouchHitTest( geo, x, y ) == s_gxHudTouchButton;
+				const Int button = s_gxHudTouchButton;
+				s_gxHudTouchCaptured = FALSE;
+				s_gxHudTouchFinger = 0;
+				s_gxHudTouchButton = -1;
+				s_gxHudTouchPressed = -1;
+				if( fire )
+					gxTouchHudButtonsActivate( button );
+				return TRUE;
+			}
+			return TRUE;
+		}
+
+		if( event.type != SDL_EVENT_FINGER_DOWN )
+			return FALSE;
+		Int bx = 0, by = 0, bw = 0, bh = 0;
+		if( !gxHudTouchButtonsActive() || !gxHudTouchBarRect( bx, by, bw, bh ) )
+			return FALSE;
+		const GXHudTouchGeometry geo = gxHudTouchGeometry(
+			(float)TheDisplay->getWidth(), (float)TheDisplay->getHeight(),
+			(float)bx, (float)by, (float)bw, (float)bh );
+		const Int hit = gxHudTouchHitTest( geo, x, y );
+		if( hit < 0 )
+		{
+			if( editingNow && !touchPointBelongsToUi( x, y ) )
+			{
+				gxHudEditAddSwallowed( id );
+				return TRUE;
+			}
+			return FALSE;
+		}
+		s_gxHudTouchCaptured = TRUE;
+		s_gxHudTouchFinger = id;
+		s_gxHudTouchButton = hit;
+		s_gxHudTouchPressed = hit;
+		s_gxHudTouchEditing = editingNow;
+		s_gxHudTouchDragMoved = FALSE;
+		if( editingNow )
+		{
+			float cx = 0.0f, cy = 0.0f, radius = 0.0f;
+			gxHudTouchButtonGeometry( geo, hit, cx, cy, radius );
+			s_gxHudTouchStartX = x;
+			s_gxHudTouchStartY = y;
+			s_gxHudTouchStartOffX = GXHudLayout::offsetX( hit );
+			s_gxHudTouchStartOffY = GXHudLayout::offsetY( hit );
+			s_gxHudTouchBaseCx = cx - s_gxHudTouchStartOffX * (float)TheDisplay->getHeight();
+			s_gxHudTouchBaseCy = cy - s_gxHudTouchStartOffY * (float)TheDisplay->getHeight();
+			s_gxHudTouchRadius = radius;
+			s_gxHudTouchScreenW = (float)TheDisplay->getWidth();
+			s_gxHudTouchScreenH = (float)TheDisplay->getHeight();
+		}
+		return TRUE;
+	}
+#endif
+
 	// TRUE = the event belongs to the dock and must not reach handleTouchEvent().
 	Bool gxTouchDockHandleEvent(SDL_Window *window, const SDL_Event &event)
 	{
@@ -711,7 +1455,7 @@ namespace
 			return FALSE;
 		float x0, y0, x1, y1;
 		if (!DX8Wrapper::TouchDock_GetStrip(x0, y0, x1, y1))
-			return FALSE;
+			return gxVirtualJoystickHandleEvent(window, event);
 		int winW = 0, winH = 0;
 		SDL_GetWindowSize(window, &winW, &winH);
 		const float x = event.tfinger.x * (float)winW;
@@ -859,6 +1603,8 @@ namespace
 		{
 			// Never leave the stick deflected across a menu/loading screen.
 			s_dock.stickX = s_dock.stickY = 0.0f;
+			s_dock.vjoyCandidateActive = FALSE;
+			s_dock.vjoyCandidate = 0;
 		}
 		DX8Wrapper::TouchDock_SetState(show ? true : false, s_dock.stickX, s_dock.stickY);
 		if (!show)
@@ -2438,7 +3184,7 @@ void handleTouchEvent(SDL_Window *window, const SDL_Event &event)
 					// landed on UI the window manager owns. Dwelling on a dialog is not a
 					// battlefield gesture, and cancelOrDeselect() there would throw away the
 					// armed command the player is holding the dialog open to use.
-					if ((SDL_GetTicks() - s_touch.downTicks) >= LONG_PRESS_MS &&
+					if ((SDL_GetTicks() - s_touch.downTicks) >= CANCEL_LONG_PRESS_MS &&
 					    !(TheInGameUI && TheInGameUI->getPendingPlaceType()) &&
 					    !touchPointBelongsToUi(s_touch.downX, s_touch.downY)) {
 						// Still PENDING at release means it never crossed the pan
@@ -2749,7 +3495,7 @@ void handleTouchEvent(SDL_Window *window, const SDL_Event &event)
 						// deliberate aim cannot be swallowed by this; pressing and waiting is
 						// what "get me out of here" looks like on a touchscreen.
 						const float movedFromDown = SDL_fabsf(px - s_touch.downX) + SDL_fabsf(py - s_touch.downY);
-						if ((SDL_GetTicks() - s_touch.downTicks) >= LONG_PRESS_MS &&
+						if ((SDL_GetTicks() - s_touch.downTicks) >= CANCEL_LONG_PRESS_MS &&
 						    movedFromDown < TAP_DEAD_ZONE_PX) {
 							TouchInput::cancelOrDeselect();
 						} else {
@@ -3599,6 +4345,25 @@ void SDL3GameEngine::pollSDL3Events(void)
 			case SDL_EVENT_FINGER_MOTION:
 			case SDL_EVENT_FINGER_UP:
 			case SDL_EVENT_FINGER_CANCELED:
+#if defined(__OHOS__)
+				// GeneralsX @feature OHOS port 22/12/2026 Two touch surfaces have
+				// their own ownership rules above the general battlefield/UI path:
+				// the red placement-cancel pad and the minimap (tap-to-look,
+				// drag-to-follow). Both consume the fingers they claim. A pan that
+				// started in the left invisible stick is not claimed here, so it
+				// keeps panning even if it slides over the minimap.
+				// The HUD overlay buttons sit above the control bar; claim them before
+				// the dock and the normal UI/battlefield path.
+				if (gxTouchHudButtonsHandleEvent(m_SDLWindow, event)) {
+					break;
+				}
+				if (gxTouchPlacementCancelHandleEvent(m_SDLWindow, event)) {
+					break;
+				}
+				if (gxTouchRadarHandleEvent(m_SDLWindow, event)) {
+					break;
+				}
+#endif
 				// GeneralsX @feature OHOS port 21/12/2026 Touches in the right-hand dock
 				// strip are consumed before the battlefield/UI touch path sees them.
 				if (gxTouchDockHandleEvent(m_SDLWindow, event)) {

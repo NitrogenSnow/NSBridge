@@ -44,6 +44,7 @@
 
 #include "GameClient/ClientInstance.h"
 #include "GameClient/GameClient.h"
+#include "GameClient/GameWindow.h"
 #include "GameClient/InGameUI.h"
 #include "GameClient/LookAtXlat.h"
 #include "GameClient/WindowLayout.h"
@@ -69,6 +70,7 @@
 #include "GameClient/ShellHooks.h"
 #include "GameClient/GUICallbacks.h"
 #include "GameClient/GlobalLanguage.h"
+#include "GameClient/TouchHudLayout.h"
 #include "GameNetwork/FirewallHelper.h"
 #include "GameNetwork/IPEnumeration.h"
 #include "GameNetwork/GameSpyOverlay.h"
@@ -120,6 +122,10 @@ static GameWindow *		checkDoubleClickAttackMove		= nullptr;
 // Created at runtime so the stock OptionsMenu.wnd does not need to be modified.
 static NameKeyType		checkLeftHandedID	= NAMEKEY_INVALID;
 static GameWindow *		checkLeftHanded		= nullptr;
+// GeneralsX @feature OHOS port 23/12/2026 Toggle for the in-game drag editor of the
+// 12 custom HUD touch buttons.
+static GameWindow *		checkHudAdjust		= nullptr;
+static Bool				s_gxHudLayoutDefaultRequested = FALSE;
 #endif
 
 static NameKeyType		sliderScrollSpeedID	= NAMEKEY_INVALID;
@@ -289,6 +295,9 @@ static void setDefaults()
 #if defined(__OHOS__)
 	if (checkLeftHanded)
 		GadgetCheckBoxSetChecked(checkLeftHanded, FALSE);
+	if (checkHudAdjust)
+		GadgetCheckBoxSetChecked(checkHudAdjust, FALSE);
+	s_gxHudLayoutDefaultRequested = TRUE;
 #endif
 
 	//-------------------------------------------------------------------------------------------------
@@ -645,6 +654,29 @@ static void saveOptions()
 		DX8Wrapper::TouchDock_SetLeftHanded(leftHanded);
 		(*pref)["GXLeftHanded"] = leftHanded ? "yes" : "no";
 		setenv("GX_LEFT_HANDED", leftHanded ? "1" : "0", 1);
+	}
+	// GeneralsX @feature OHOS port 23/12/2026 The drag editor is a session mode: switching
+	// it on here makes the HUD discs draggable as soon as Options closes. The positions
+	// themselves are saved by SDL3GameEngine.cpp after each drag.
+	if (checkHudAdjust)
+	{
+		const Bool adjusting = GadgetCheckBoxIsChecked(checkHudAdjust);
+		GXHudLayout::setEditMode(adjusting);
+		fprintf(stderr, "[GX-HUD] adjust mode %s\n", adjusting ? "on" : "off");
+	}
+	// GeneralsX @feature OHOS port 23/12/2026 Options' own Defaults button is also the
+	// recovery path for the button layout: Accept applies the cleared offsets and writes
+	// them to Options.ini, while Back leaves the saved layout untouched.
+	if (s_gxHudLayoutDefaultRequested)
+	{
+		GXHudLayout::resetOffsets();
+		char offsets[512];
+		GXHudLayout::serialize(offsets, sizeof(offsets));
+		AsciiString value;
+		value = offsets;
+		(*pref)["GXHudLayout"] = value;
+		s_gxHudLayoutDefaultRequested = FALSE;
+		fprintf(stderr, "[GX-HUD] button layout reset to defaults\n");
 	}
 #endif
 
@@ -1140,6 +1172,61 @@ static void gxEnsureLeftHandedCheckbox()
 	checkLeftHanded = checkbox;
 	GadgetCheckBoxSetChecked(checkLeftHanded, DX8Wrapper::TouchDock_IsLeftHanded());
 }
+
+// GeneralsX @feature OHOS port 23/12/2026 The switch that turns the 12 custom HUD buttons
+// into a drag layout editor. It lives in the free right-hand slot of the control options,
+// between the left-handed checkbox and the scroll-speed slider. The stock scroll-speed
+// label shares that row; it keeps its full text width and becomes left-aligned so the
+// switch on the right never covers its text. The editor mode itself is not persisted; the
+// dragged positions are, from SDL3GameEngine.cpp, as soon as a drag ends.
+static void gxEnsureHudAdjustCheckbox()
+{
+	const NameKeyType id = TheNameKeyGenerator->nameToKey("OptionsMenu.wnd:CheckHudAdjust");
+	if (GameWindow *existing = TheWindowManager->winGetWindowFromId(nullptr, id))
+	{
+		checkHudAdjust = existing;
+		GadgetCheckBoxSetChecked(checkHudAdjust, GXHudLayout::editMode());
+		return;
+	}
+	GameWindow *model = checkDoubleClickAttackMove;
+	if (!model) model = checkAlternateMouse;
+	if (!model) model = checkRetaliation;
+	if (!model || !model->winGetParent() || !TheDisplay)
+		return;
+	GameWindow *parent = model->winGetParent();
+	Int px, py;
+	parent->winGetScreenPosition(&px, &py);
+	const GXUiScale::Transform &transform = GXUiScale::forLayout("Menus/OptionsMenu.wnd");
+	// Row 3 of the right-hand column in "Control Options", between CheckLeftHanded
+	// (326..350) and the scroll-speed slider (373..397 in the 800x600 layout).
+	const Int left = (Int)transform.mapX(TheDisplay->getWidth() * 387.0f / 800.0f);
+	const Int right = (Int)transform.mapX(TheDisplay->getWidth() * 633.0f / 800.0f);
+	const Int top = (Int)transform.mapY(TheDisplay->getHeight() * 350.0f / 600.0f);
+	const Int bottom = (Int)transform.mapY(TheDisplay->getHeight() * 372.0f / 600.0f);
+	WinInstanceData inst;
+	inst.init();
+	inst.m_style = GWS_CHECK_BOX | GWS_MOUSE_TRACK;
+	inst.m_textLabelString = "HudAdjustTouch";
+	GameWindow *checkbox = TheWindowManager->gogoGadgetCheckbox(parent, model->winGetStatus(),
+		left - px, top - py, right - left, bottom - top, &inst, model->winGetFont(), FALSE);
+	if (!checkbox)
+		return;
+	checkbox->winSetWindowId(id);
+	GXWindowLook::copy(checkbox, model, TRUE);
+	// Traditional Chinese reads consistently with the rest of the Gold data.
+	GadgetCheckBoxSetText(checkbox, UnicodeString(L"\u8ABF\u7BC0\u5168\u57DF\u6309\u9375"));
+	checkHudAdjust = checkbox;
+	GadgetCheckBoxSetChecked(checkHudAdjust, GXHudLayout::editMode());
+	fprintf(stderr, "[GX-HUD] adjust toggle ready (mode=%s)\n",
+		GXHudLayout::editMode() ? "on" : "off");
+
+	if (GameWindow *label = TheWindowManager->winGetWindowFromId(nullptr,
+		TheNameKeyGenerator->nameToKey("OptionsMenu.wnd:ScrollSpeedLabel")))
+	{
+		if (TextData *text = (TextData *)label->winGetUserData())
+			text->centered = FALSE;
+	}
+}
 #endif
 
 void OptionsMenuInit( WindowLayout *layout, void *userData )
@@ -1151,6 +1238,9 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	if (!pref)
 	{
 		pref = NEW OptionPreferences;
+#if defined(__OHOS__)
+		s_gxHudLayoutDefaultRequested = FALSE;
+#endif
 	}
 
 	SignalUIInteraction(SHELL_SCRIPT_HOOK_OPTIONS_OPENED);
@@ -1643,6 +1733,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	gxEnsureCheatsButton();
 #if defined(__OHOS__)
 	gxEnsureLeftHandedCheckbox();
+	gxEnsureHudAdjustCheckbox();
 #endif
 	TheWindowManager->winSetModal(parent);
 	ignoreSelected = FALSE;

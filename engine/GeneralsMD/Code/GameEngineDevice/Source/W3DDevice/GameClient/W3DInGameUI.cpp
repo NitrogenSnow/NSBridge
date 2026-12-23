@@ -29,6 +29,7 @@
 
 #include <stdlib.h>
 #include <cmath>
+#include <cstdio>
 
 #include "Common/GlobalData.h"
 #include "Common/ThingTemplate.h"
@@ -48,6 +49,8 @@
 #include "W3DDevice/GameClient/W3DDisplay.h"
 #include "W3DDevice/GameClient/W3DScene.h"
 #include "W3DDevice/Common/W3DConvert.h"
+#include "GameClient/TouchPlacementCancel.h"
+#include "GameClient/TouchHudButtons.h"
 #include "WW3D2/ww3d.h"
 #include "WW3D2/hanim.h"
 
@@ -386,6 +389,277 @@ void W3DInGameUI::reset()
 //-------------------------------------------------------------------------------------------------
 /** Draw member for the W3D implementation of the game user interface */
 //-------------------------------------------------------------------------------------------------
+#if defined(__OHOS__)
+namespace
+{
+	// GeneralsX @feature OHOS port 22/12/2026 Small translucent red cancel pad
+	// shown while a building/defense placement is pending. Drawn in the 2D
+	// overlay's logical pixels; the same geometry is hit-tested by
+	// SDL3GameEngine.cpp so a tap here cancels with placeBuildAvailable(nullptr).
+	void gxDrawPlacementCancelButton()
+	{
+		if( TheDisplay == nullptr )
+			return;
+		const GXPlacementCancelButton b =
+			gxPlacementCancelButtonGeometry( (float)TheDisplay->getWidth(), (float)TheDisplay->getHeight() );
+		if( b.radius <= 0.0f )
+			return;
+
+		const Int cx = (Int)b.cx;
+		const Int cy = (Int)b.cy;
+		const Int r = (Int)b.radius;
+		const UnsignedInt fillColor = GameMakeColor( 215, 35, 35, 80 );
+		const UnsignedInt rimColor = GameMakeColor( 255, 80, 80, 225 );
+		const UnsignedInt markColor = GameMakeColor( 255, 245, 245, 240 );
+
+		// Translucent disc, one horizontal scanline per row (the 2D layer has
+		// no filled-circle primitive).
+		for( Int dy = -r; dy <= r; ++dy )
+		{
+			const Int half = (Int)sqrtf( (float)( r * r - dy * dy ) );
+			TheDisplay->drawFillRect( cx - half, cy + dy, half * 2 + 1, 1, fillColor );
+		}
+
+		// Bright rim.
+		const Int segments = 48;
+		const Real rimWidth = fmaxf( 3.0f, b.radius * 0.075f );
+		const Real twoPi = 6.28318530718f;
+		for( Int i = 0; i < segments; ++i )
+		{
+			const Real a0 = twoPi * (Real)i / (Real)segments;
+			const Real a1 = twoPi * (Real)( i + 1 ) / (Real)segments;
+			TheDisplay->drawLine(
+				cx + (Int)( cosf( a0 ) * b.radius ), cy + (Int)( sinf( a0 ) * b.radius ),
+				cx + (Int)( cosf( a1 ) * b.radius ), cy + (Int)( sinf( a1 ) * b.radius ),
+				rimWidth, rimColor );
+		}
+
+		// The cross in the middle: the cancellation mark.
+		const Real arm = b.radius * 0.42f;
+		const Real markWidth = fmaxf( 4.0f, b.radius * 0.11f );
+		TheDisplay->drawLine(
+			(Int)( b.cx - arm ), (Int)( b.cy - arm ),
+			(Int)( b.cx + arm ), (Int)( b.cy + arm ),
+			markWidth, markColor );
+		TheDisplay->drawLine(
+			(Int)( b.cx - arm ), (Int)( b.cy + arm ),
+			(Int)( b.cx + arm ), (Int)( b.cy - arm ),
+			markWidth, markColor );
+	}
+
+	// GeneralsX @feature OHOS port 23/12/2026 The army row and the two order discs.
+	// Drawn in the 2D overlay after the window manager repaint, using the same geometry
+	// the touch path in SDL3GameEngine hit-tests. A seven-segment digit avoids depending
+	// on a font resource; the state is still visible: a digit with a group is bright,
+	// an empty group's digit is dim, and the waypoint button lights while its mode is on.
+	void gxHudTouchFillCircle( Int cx, Int cy, Int radius, UnsignedInt color )
+	{
+		for( Int dy = -radius; dy <= radius; ++dy )
+		{
+			const float span = (float)( radius * radius - dy * dy );
+			if( span <= 0.0f )
+				continue;
+			const Int half = (Int)sqrtf( span );
+			TheDisplay->drawFillRect( cx - half, cy + dy, half * 2 + 1, 1, color );
+		}
+	}
+
+	void gxHudTouchDrawDisc( Int cx, Int cy, float radius, UnsignedInt fill,
+		UnsignedInt rim, float rimWidth )
+	{
+		gxHudTouchFillCircle( cx, cy, (Int)radius, fill );
+		if( rimWidth <= 0.0f )
+			return;
+		const Int segments = 32;
+		const Real twoPi = 6.28318530718f;
+		for( Int i = 0; i < segments; ++i )
+		{
+			const Real a0 = twoPi * (Real)i / (Real)segments;
+			const Real a1 = twoPi * (Real)( i + 1 ) / (Real)segments;
+			TheDisplay->drawLine(
+				cx + (Int)( cosf( a0 ) * radius ), cy + (Int)( sinf( a0 ) * radius ),
+				cx + (Int)( cosf( a1 ) * radius ), cy + (Int)( sinf( a1 ) * radius ),
+				rimWidth, rim );
+		}
+	}
+
+	void gxHudTouchSevenSegment( Int digit, Int cx, Int cy, float radius, UnsignedInt color )
+	{
+		static const UnsignedInt masks[10] = {
+			63,		// 0
+			6,		// 1
+			91,		// 2
+			79,		// 3
+			102,	// 4
+			109,	// 5
+			125,	// 6
+			7,		// 7
+			127,	// 8
+			111		// 9
+		};
+		if( digit < 0 || digit > 9 )
+			return;
+		const UnsignedInt mask = masks[digit];
+		const Real halfW = radius * 0.48f;
+		const Real halfH = radius * 0.86f;
+		const Real stroke = fmaxf( 2.4f, radius * 0.15f );
+		Real left = (Real)cx - halfW;
+		Real right = (Real)cx + halfW;
+		if( digit == 1 )
+		{
+			// The one is two right-hand bars; centre it in the circle.
+			left -= halfW;
+			right -= halfW;
+		}
+		const Real top = (Real)cy - halfH;
+		const Real mid = (Real)cy;
+		const Real bottom = (Real)cy + halfH;
+		const Real gap = stroke * 0.55f;
+		if( mask & 1 )
+			TheDisplay->drawLine( (Int)( left + gap ), (Int)top, (Int)( right - gap ), (Int)top, stroke, color );
+		if( mask & 2 )
+			TheDisplay->drawLine( (Int)right, (Int)( top + gap ), (Int)right, (Int)( mid - gap ), stroke, color );
+		if( mask & 4 )
+			TheDisplay->drawLine( (Int)right, (Int)( mid + gap ), (Int)right, (Int)( bottom - gap ), stroke, color );
+		if( mask & 8 )
+			TheDisplay->drawLine( (Int)( left + gap ), (Int)bottom, (Int)( right - gap ), (Int)bottom, stroke, color );
+		if( mask & 16 )
+			TheDisplay->drawLine( (Int)left, (Int)( mid + gap ), (Int)left, (Int)( bottom - gap ), stroke, color );
+		if( mask & 32 )
+			TheDisplay->drawLine( (Int)left, (Int)( top + gap ), (Int)left, (Int)( mid - gap ), stroke, color );
+		if( mask & 64 )
+			TheDisplay->drawLine( (Int)( left + gap ), (Int)mid, (Int)( right - gap ), (Int)mid, stroke, color );
+	}
+
+	void gxHudTouchCross( Int cx, Int cy, float radius, UnsignedInt color )
+	{
+		const Real arm = radius * 0.38f;
+		const Real stroke = fmaxf( 3.0f, radius * 0.16f );
+		TheDisplay->drawLine(
+			(Int)( cx - arm ), (Int)( cy - arm ),
+			(Int)( cx + arm ), (Int)( cy + arm ), stroke, color );
+		TheDisplay->drawLine(
+			(Int)( cx - arm ), (Int)( cy + arm ),
+			(Int)( cx + arm ), (Int)( cy - arm ), stroke, color );
+	}
+
+	void gxHudTouchRoute( Int cx, Int cy, float radius, UnsignedInt color )
+	{
+		const Real p0x = cx - radius * 0.42f, p0y = cy + radius * 0.28f;
+		const Real p1x = cx - radius * 0.06f, p1y = cy - radius * 0.36f;
+		const Real p2x = cx + radius * 0.42f, p2y = cy + radius * 0.18f;
+		const Real stroke = fmaxf( 2.4f, radius * 0.14f );
+		TheDisplay->drawLine(
+			(Int)p0x, (Int)p0y, (Int)p1x, (Int)p1y, stroke, color );
+		TheDisplay->drawLine(
+			(Int)p1x, (Int)p1y, (Int)p2x, (Int)p2y, stroke, color );
+		const Int nodeR = max( 2, (Int)( radius * 0.11f ) );
+		gxHudTouchFillCircle( (Int)p0x, (Int)p0y, nodeR, color );
+		gxHudTouchFillCircle( (Int)p2x, (Int)p2y, nodeR, color );
+	}
+
+	void gxDrawHudTouchButtons()
+	{
+		if( !gxHudTouchButtonsActive() || TheDisplay == nullptr )
+			return;
+		Int bx, by, bw, bh;
+		if( !gxHudTouchBarRect( bx, by, bw, bh ) )
+			return;
+		const GXHudTouchGeometry geo = gxHudTouchGeometry(
+			(float)TheDisplay->getWidth(), (float)TheDisplay->getHeight(),
+			(float)bx, (float)by, (float)bw, (float)bh );
+		if( !geo.valid )
+			return;
+		static Bool s_hudLayoutLogged = FALSE;
+		if( !s_hudLayoutLogged )
+		{
+			s_hudLayoutLogged = TRUE;
+			fprintf( stderr,
+				"[GX-HUD] layout screen=%dx%d bar=(%d,%d %dx%d) cm=%.2fpx groupGap=%.2fpx "
+				"scatter=(%.1f,%.1f) waypoint=(%.1f,%.1f) radius=%.1f\n",
+				TheDisplay->getWidth(), TheDisplay->getHeight(), bx, by, bw, bh,
+				geo.cmPx, geo.cmPx * 0.40f, geo.scatterCx, geo.scatterCy,
+				geo.waypointCx, geo.waypointCy, geo.scatterRadius );
+			fflush( stderr );
+		}
+
+		const Int pressedIndex = gxTouchHudButtonsGetPressed();
+		const Bool waypointActive = TheInGameUI != nullptr && TheInGameUI->isInWaypointMode();
+		const Bool editing = GXHudLayout::editMode();
+
+		for( Int i = GX_HUD_TOUCH_GROUP_FIRST; i <= GX_HUD_TOUCH_GROUP_LAST; ++i )
+		{
+			const Bool pressed = pressedIndex == i;
+			const Bool empty = gxHudTouchGroupEmpty( i );
+			UnsignedInt fill = pressed
+				? GameMakeColor( 150, 150, 150, 150 )
+				: GameMakeColor( 120, 120, 120, 105 );
+			UnsignedInt rim = pressed
+				? GameMakeColor( 255, 255, 255, 235 )
+				: GameMakeColor( 205, 205, 205, 195 );
+			if( editing )
+			{
+				fill = pressed
+					? GameMakeColor( 190, 145, 45, 190 )
+					: GameMakeColor( 140, 100, 30, 130 );
+				rim = GameMakeColor( 255, 205, 80, 255 );
+			}
+			const UnsignedInt ink = empty
+				? GameMakeColor( 175, 175, 175, 190 )
+				: GameMakeColor( 245, 245, 245, 240 );
+			gxHudTouchDrawDisc( (Int)geo.groupCx[i], (Int)geo.groupCy[i], geo.groupRadius,
+				fill, rim, fmaxf( 1.5f, geo.groupRadius * 0.075f ) );
+			gxHudTouchSevenSegment( i, (Int)geo.groupCx[i], (Int)geo.groupCy[i], geo.groupRadius, ink );
+		}
+
+		{
+			const Bool pressed = pressedIndex == GX_HUD_TOUCH_SCATTER;
+			UnsignedInt fill = pressed
+				? GameMakeColor( 150, 150, 150, 150 )
+				: GameMakeColor( 120, 120, 120, 105 );
+			UnsignedInt rim = pressed
+				? GameMakeColor( 255, 255, 255, 235 )
+				: GameMakeColor( 205, 205, 205, 195 );
+			if( editing )
+			{
+				fill = pressed
+					? GameMakeColor( 190, 145, 45, 190 )
+					: GameMakeColor( 140, 100, 30, 130 );
+				rim = GameMakeColor( 255, 205, 80, 255 );
+			}
+			gxHudTouchDrawDisc( (Int)geo.scatterCx, (Int)geo.scatterCy, geo.scatterRadius,
+				fill, rim, fmaxf( 1.5f, geo.scatterRadius * 0.075f ) );
+			gxHudTouchCross( (Int)geo.scatterCx, (Int)geo.scatterCy, geo.scatterRadius,
+				GameMakeColor( 245, 245, 245, 240 ) );
+		}
+
+		{
+			const Bool pressed = pressedIndex == GX_HUD_TOUCH_WAYPOINT;
+			const Bool active = pressed || waypointActive;
+			UnsignedInt fill = active
+				? GameMakeColor( 150, 150, 150, 150 )
+				: GameMakeColor( 120, 120, 120, 105 );
+			UnsignedInt rim = active
+				? GameMakeColor( 255, 255, 255, 235 )
+				: GameMakeColor( 205, 205, 205, 195 );
+			if( editing )
+			{
+				fill = pressed
+					? GameMakeColor( 190, 145, 45, 190 )
+					: GameMakeColor( 140, 100, 30, 130 );
+				rim = GameMakeColor( 255, 205, 80, 255 );
+			}
+			const UnsignedInt ink = active
+				? GameMakeColor( 255, 255, 255, 250 )
+				: GameMakeColor( 245, 245, 245, 240 );
+			gxHudTouchDrawDisc( (Int)geo.waypointCx, (Int)geo.waypointCy, geo.waypointRadius,
+				fill, rim, fmaxf( 1.5f, geo.waypointRadius * 0.075f ) );
+			gxHudTouchRoute( (Int)geo.waypointCx, (Int)geo.waypointCy, geo.waypointRadius, ink );
+		}
+	}
+}
+#endif
+
 void W3DInGameUI::draw()
 {
 	TheDisplay->beginBatch();
@@ -419,6 +693,13 @@ void W3DInGameUI::draw()
 
 	}
 
+#if defined(__OHOS__)
+	if( getPendingPlaceType() != nullptr && !isQuitMenuVisible() )
+	{
+		gxDrawPlacementCancelButton();
+	}
+#endif
+
 	// repaint all our windows
 
 #ifdef EXTENDED_STATS
@@ -439,6 +720,10 @@ void W3DInGameUI::draw()
 
 #ifdef EXTENDED_STATS
 	}
+#endif
+
+#if defined(__OHOS__)
+	gxDrawHudTouchButtons();
 #endif
 
 	TheDisplay->endBatch();

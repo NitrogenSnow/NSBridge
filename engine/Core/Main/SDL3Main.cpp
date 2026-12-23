@@ -293,15 +293,13 @@ static void FilterPipeWireOpenAL()
 		fprintf(stderr, "INFO: OpenAL: ALSOFT_DRIVERS=pulse,alsa,oss,jack,null,wave (pipewire excluded)\n");
 	}
 	#elif defined(__OHOS__)
-	// GeneralsX @bugfix OHOS port 20/12/2026 The OHOS build compiles only
-	// OpenAL Soft's Null backend. Without selecting it explicitly,
-	// alcOpenDevice(NULL) fails on OHOS, but the engine still creates its Bink
-	// audio stream; bufferData() then busy-waits on alGetError() (which never
-	// clears without a current context), hanging the intro movie on a black
-	// screen before the shell map can load. Force the silent baseline backend.
+	// GeneralsX @feature OHOS port 22/12/2026 OHOS now builds OpenAL Soft with
+	// its SDL3 backend, so leave ALSOFT_DRIVERS unset: OpenAL's default selection
+	// picks SDL3 (SDL's OHAudio driver). Null is only compiled in, not part of the
+	// default selection; if SDL3 cannot open, alcOpenDevice fails and the audio
+	// manager turns sound off. (The previous silent baseline forced null here.)
 	if (!getenv("ALSOFT_DRIVERS")) {
-		setenv("ALSOFT_DRIVERS", "null", 1);
-		fprintf(stderr, "INFO: OpenAL: ALSOFT_DRIVERS=null (OHOS silent baseline)\n");
+		fprintf(stderr, "INFO: OpenAL: OHOS using SDL3/OHAudio backend selection\n");
 	}
 	#else
 	fprintf(stderr, "INFO: OpenAL: keeping default driver selection on non-Linux platform\n");
@@ -1578,6 +1576,38 @@ int main(int argc, char* argv[])
 						setenv("GX_LEFT_HANDED", leftHanded ? "1" : "0", 1);
 						fprintf(stderr, "INFO: OHOS touch-dock handedness %s (Options.ini GXLeftHanded)\n",
 						        leftHanded ? "left" : "right");
+					}
+				}
+			}
+			// GeneralsX @feature OHOS port 23/12/2026 The 12 custom HUD touch buttons can be
+			// dragged into a free layout in the Options menu. SDL3GameEngine.cpp saves the 12
+			// x/y offsets (in thousandths of the picture height) as GXHudLayout; export them
+			// before the HUD first draws. An explicit GX_HUD_LAYOUT still wins. The layout
+			// state itself is loaded lazily by GameClient/TouchHudLayout.h, so this only
+			// has to happen before the first in-game draw, not before startup finishes.
+			if (getenv("GX_HUD_LAYOUT") == nullptr) {
+				const char *userDataDir = getenv("GENERALSX_USERDATA_DIR");
+				if (userDataDir) {
+					char optionsPath[512];
+					snprintf(optionsPath, sizeof(optionsPath), "%s/Options.ini", userDataDir);
+					FILE *fp = fopen(optionsPath, "r");
+					if (fp) {
+						char line[1024];
+						char layoutBuf[512] = {};
+						while (fgets(line, sizeof(line), fp)) {
+							if (sscanf(line, " GXHudLayout = %511[^\r\n]", layoutBuf) == 1) {
+								for (size_t i = strlen(layoutBuf); i > 0; --i) {
+									if (layoutBuf[i - 1] != ' ' && layoutBuf[i - 1] != '\t') break;
+									layoutBuf[i - 1] = 0;
+								}
+								if (layoutBuf[0] != '\0') {
+									setenv("GX_HUD_LAYOUT", layoutBuf, 1);
+									fprintf(stderr, "INFO: OHOS touch button layout loaded from Options.ini (GXHudLayout)\n");
+								}
+								break;
+							}
+						}
+						fclose(fp);
 					}
 				}
 			}

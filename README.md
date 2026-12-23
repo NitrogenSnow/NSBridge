@@ -11,10 +11,10 @@
 
 ## 当前状态
 
-- 当前开发验证目标是 HarmonyOS x86_64 模拟器；arm64 和真实设备尚未验证。
+- 当前开发验证以 HarmonyOS arm64-v8a 真机为主（开发环境）；x86_64 模拟器构建路径仍保留。
 - 本项目当前只以 HarmonyOS 为支持目标；源码树保留的 Android/iOS 分支来自上游基座，不参与本项目的构建、验证或发布。
-- 触控操作按平台区分：OHOS 使用右侧触控栏和 OHOS 专属双指手势，Android/iOS 分支保留上游原有的双指平移/缩放。请勿把其他平台的触控行为当作 OHOS 的行为。
-- 目前正在进行不同屏幕比例、设备形态下的触控栏布局和触控镜头操作适配；后续会提供不同设备的演示视频参考。
+- OHOS 使用独立的触控适配，当前开发版包含可调节的 HUD 触控按钮（0-9、X、路线）、局内布局拖动、隐形摇杆、小地图点击/拖动和建造摆放取消按钮等；这些操作仍在迭代。Android/iOS 分支保留上游原有触控行为，不是本项目的支持目标。
+- 不同屏幕比例、设备形态下的操作适配仍在进行；实机演示视频后续单独发布，不随本仓库分发。
 - 尚不包含应用内游戏数据导入界面或面向普通用户的导入流程。
 - 没有公开的可安装 HAP，不承诺“无需正版数据即可运行”。
 - 引擎/桥仍在开发中；本仓库是源码预览，不是完整的发行产品。
@@ -38,7 +38,7 @@
 
 - 脚本不会下载依赖或游戏数据；它们使用你自己准备好的依赖工作区。
 - HAP 构建应使用 DevEco Studio 和你自己的签名配置。
-- 当前只验证过部分 x86_64 构建路径，arm64 未验证。
+- 仓库中的参考构建脚本仍以 x86_64 为主；开发环境已进行 arm64-v8a 真机验证，但完整的 arm64 依赖构建链未随本仓库提供，也未从全新 clone 完整重建。
 
 ## 许可证与来源
 
@@ -54,7 +54,7 @@
 
 ## 已知限制
 
-- 仅部分 x86_64 模拟器构建路径经过验证；arm64、真实设备、应用内数据导入和正式签名尚未完成。
+- 仓库内公开的参考构建脚本仍以 x86_64 为主；arm64-v8a 真机验证在开发环境完成，完整 arm64 依赖链未随仓库提供。应用内数据导入、正式签名和公开 HAP 尚未完成。
 - 没有可安装 HAP、应用商店版本或终端用户安装说明。
 - 应用工程当前没有应用内 About/许可展示页面；本仓库根目录与第三方声明提供源码预览的许可证信息，未来 HAP 的包内许可展示将另行处理。
 - 参考脚本不包含完整的依赖引导方案；FreeType 等依赖需要按 [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md) 自行准备。
@@ -63,4 +63,4 @@
 
 ## English
 
-NSBridge (桥接) is an unofficial, community-maintained, modified engine/bridge for HarmonyOS. This repository is a **source preview only**: no HAP/APK is included, no app-store release exists, and no Command & Conquer game data is distributed. You must supply your own legally obtained game data. The project is licensed under **GPLv3 with Electronic Arts' additional terms**; see [LICENSE.md](LICENSE.md). Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); build and provenance notes are in [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md) and [docs/UPSTREAM.md](docs/UPSTREAM.md). The engine directory is the Zero Hour OHOS working-tree snapshot, not a mirror of every path in the upstream Git index; see [docs/UPSTREAM.md](docs/UPSTREAM.md) for the exact scope. The current target is HarmonyOS only; the Android and iOS branches are inherited upstream code and are not supported build targets. Touch behavior is platform-specific: OHOS uses the right-hand dock and OHOS-specific gestures, while other platforms keep their original two-finger pan/zoom behavior. Touch-control layout and camera operation adaptation for different screen aspect ratios and device form factors is in progress; demo videos will be published later. This is a modified version, not the original program, and it is not affiliated with or endorsed by Electronic Arts Inc. or Huawei Technologies Co., Ltd.
+NSBridge (桥接) is an unofficial, community-maintained, modified engine/bridge for HarmonyOS. This repository is a **source preview only**: no HAP/APK is included, no app-store release exists, and no Command & Conquer game data is distributed. You must supply your own legally obtained game data. The project is licensed under **GPLv3 with Electronic Arts' additional terms**; see [LICENSE.md](LICENSE.md). Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); build and provenance notes are in [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md) and [docs/UPSTREAM.md](docs/UPSTREAM.md). The engine directory is the Zero Hour OHOS working-tree snapshot, not a mirror of every path in the upstream Git index; see [docs/UPSTREAM.md](docs/UPSTREAM.md) for the exact scope. Development validation is currently on an arm64-v8a HarmonyOS tablet in a developer environment, while the x86_64 emulator build path is retained. The current target is HarmonyOS only; the Android and iOS branches are inherited upstream code and are not supported build targets. OHOS uses its own touch adaptations, including adjustable HUD buttons, in-game layout editing, a hidden joystick, map touch and a building-placement cancel button; these controls are still evolving, while other platforms keep their original touch behavior. Touch-control layout and camera operation adaptation for different screen aspect ratios and device form factors is in progress; demo videos will be published separately and are not bundled with this repository. This is a modified version, not the original program, and it is not affiliated with or endorsed by Electronic Arts Inc. or Huawei Technologies Co., Ltd.
