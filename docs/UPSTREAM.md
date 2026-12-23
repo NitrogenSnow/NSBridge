@@ -95,7 +95,7 @@
 
 ## 未随仓库分发的依赖
 
-SDL3、SDL_image、curl、FFmpeg、OpenAL Soft、FreeType、GLM、GLI、GameSpy SDK 和 LZHL 都是未修改的第三方源码/构建依赖，不在本仓库中分发。固定版本、获取方式和参考构建结构见 [docs/BUILD-OHOS.md](BUILD-OHOS.md)。参考构建中没有发现这些依赖检出树的未提交修改。
+SDL3、SDL_image、curl、FFmpeg、OpenAL Soft、FreeType、GLM、GLI、GameSpy SDK、LZHL 和 DXVK native headers 都是未修改的第三方源码/构建依赖，不在本仓库中分发。固定版本、获取方式和参考构建结构见 [docs/BUILD-OHOS.md](BUILD-OHOS.md)。参考构建中没有发现这些依赖检出树的未提交修改。
 
 ## 许可证
 

@@ -1255,8 +1255,10 @@ if(OHOS)
     # Keep -include and its path as one SHELL option: CMake de-duplicates a
     # second bare "-include" against the global CppMacros.h flag, which would
     # leave PreRTS.h as an extra input file instead of a forced include.
+    # Quote the path so checkouts under directories containing spaces still
+    # pass it as a single argument to the compiler.
     target_compile_options(z_gameengine PRIVATE
-        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/Include/Precompiled/PreRTS.h>")
+        "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${CMAKE_CURRENT_SOURCE_DIR}/Include/Precompiled/PreRTS.h\">")
 endif()
 
 # Ensure DXVK headers are available when building on Linux

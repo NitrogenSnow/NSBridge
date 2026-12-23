@@ -51,6 +51,7 @@ $required = [ordered]@{
     "OpenAL Soft source"          = Join-Path (Join-Path $WorkspaceRoot "openal-soft-1.24.2") "CMakeLists.txt"
     "GLM header"                  = Join-Path $WorkspaceRoot "glm\glm\glm.hpp"
     "GLI header"                  = Join-Path $WorkspaceRoot "gli-g-truc\gli\gli.hpp"
+    "DXVK native headers"         = Join-Path (Join-Path $WorkspaceRoot "dxvk-headers") "include\native\directx\d3d8.h"
     "GLM CMake config"            = Join-Path $cmakeConfig "glmConfig.cmake"
     "GLI CMake config"            = Join-Path $cmakeConfig "gliConfig.cmake"
 }
@@ -99,6 +100,7 @@ $cmakeArgs = @(
     "-Dglm_DIR=$cmakeConfig",
     "-Dgli_DIR=$cmakeConfig",
     "-DNSBRIDGE_DEPS_ROOT=$WorkspaceRoot",
+    "-DSAGE_OHOS_DXVK_HEADERS_DIR=$WorkspaceRoot\dxvk-headers",
     "-DSAGE_USE_DX8=OFF",
     "-DSAGE_USE_SDL3=ON",
     "-DSAGE_USE_OPENAL=ON",

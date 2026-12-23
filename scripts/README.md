@@ -41,6 +41,7 @@ sh scripts/build-ffmpeg-x86_64.sh
 
 ## 前置条件
 
+- OHOS 构建需要 `fbraz3/dxvk` 的 DirectX 头文件（仅头文件，不构建 DXVK 库）；将其放到工作区的 `dxvk-headers/`，`configure-engine.ps1` 会检查并传给 CMake。
 - 参考工作区的依赖目录结构、固定版本和来源见 [docs/BUILD-OHOS.md](../docs/BUILD-OHOS.md)。
 - FreeType 需要先按文档安装到 `ohos-deps/<abi>`，使 `lib/cmake/freetype` 可供 CMake 查找；仓库没有提供 FreeType 的自动构建脚本。
 - x86_64 的 FFmpeg 脚本和包装器可用；`arm64-v8a` 参数虽然出现在引擎脚本中，但没有验证过的 arm64 依赖链，也没有 arm64 FFmpeg 包装器。

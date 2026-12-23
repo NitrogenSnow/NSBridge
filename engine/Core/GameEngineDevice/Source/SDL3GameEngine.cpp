@@ -898,54 +898,10 @@ namespace
 // that was under the finger before should be under the finger after (drag-
 // the-map feel), so the camera moves by (worldAtOldScreenPos -
 // worldAtNewScreenPos), using the CURRENT camera for both projections.
-// GeneralsX @bugfix Android port 09/09/2026 The script owns the camera during a
-// cinematic, and a finger drag must not fight it.
-//
-// Reported from device: during cutscenes the camera can still be dragged, which
-// breaks the scripted follow the mission authors wrote. Two distinct ways the
-// script takes the camera, and both have to be honoured:
-//
-//   - isCameraMovementFinished() is false while a scripted rotate, pitch, zoom or
-//     move-along-waypoint-path is running. The engine's own keyboard rotate path
-//     already gates on exactly this (CommandXlat.cpp), so this is the idiomatic
-//     test, not a new invention.
-//   - getCameraLock()/getCameraLockDrawable() are set while the camera is pinned to
-//     an object -- the "follow that unit" shot.
-//
-// Deliberately not a blanket "no input during cutscenes": selection and orders are
-// left alone, because the player is still allowed to give them. Only the camera is
-// handed back to the script.
-static Bool gxScriptOwnsCamera(void)
-{
-	if (!TheTacticalView) {
-		return FALSE;
-	}
-
-	// GeneralsX @bugfix Android port 09/09/2026 The camera-state tests below are not
-	// enough on their own, and a device report said so: in some missions the camera could
-	// still be dragged during a cutscene. They only catch a script that is ACTIVELY moving
-	// the camera. A cutscene that holds a fixed shot, or one that has finished its move and
-	// is playing out dialogue, sets none of them -- and neither does a scripted move whose
-	// own state is cleared while it runs (resetCamera does exactly that).
-	//
-	// What every cutscene does do is call the Disable Input script action, and on the PC
-	// that is precisely what stops the mouse from scrolling: LookAtTranslator::setScrolling
-	// returns immediately when getInputEnabled() is false (LookAtXlat.cpp:87). The touch
-	// path calls TheTacticalView directly and never goes near that translator, so it never
-	// inherited the rule. Ask the same question here and the behaviour matches the desktop
-	// build for every cutscene, not just the ones that happen to be moving the camera.
-	if (TheInGameUI != NULL && !TheInGameUI->getInputEnabled()) {
-		return TRUE;
-	}
-
-	if (!TheTacticalView->isCameraMovementFinished()) {
-		return TRUE;
-	}
-	if (TheTacticalView->getCameraLock() != INVALID_ID) {
-		return TRUE;
-	}
-	return TheTacticalView->getCameraLockDrawable() != NULL;
-}
+// GeneralsX @bugfix OHOS port 22/12/2026 The camera-permission gate now lives in
+// TouchInput::scriptOwnsCamera(), shared with the double-tap camera reset. It covers
+// disabled input, active scripted camera moves, and camera locks; selection and
+// orders remain allowed during cutscenes.
 
 void applyCameraPan(float fromPxX, float fromPxY, float toPxX, float toPxY)
 {
@@ -974,7 +930,7 @@ void applyCameraPan(float fromPxX, float fromPxY, float toPxX, float toPxY)
 		GX_TRACE("applyCameraPan: blocked, TheShell->isShellActive()==true\n");
 		return;
 	}
-	if (gxScriptOwnsCamera()) {
+	if (TouchInput::scriptOwnsCamera()) {
 		GX_TRACE("applyCameraPan: blocked, the script owns the camera (cinematic)\n");
 		return;
 	}
@@ -1075,7 +1031,7 @@ void applyCameraZoom(float distDeltaPx)
 		GX_TRACE("applyCameraZoom: blocked, TheShell->isShellActive()==true\n");
 		return;
 	}
-	if (gxScriptOwnsCamera()) {
+	if (TouchInput::scriptOwnsCamera()) {
 		GX_TRACE("applyCameraZoom: blocked, the script owns the camera (cinematic)\n");
 		return;
 	}
@@ -1101,7 +1057,7 @@ void applyCameraRotate(float deltaRad)
 	if (TheShell && TheShell->isShellActive()) {
 		return;
 	}
-	if (gxScriptOwnsCamera()) {
+	if (TouchInput::scriptOwnsCamera()) {
 		return;
 	}
 	TheTacticalView->userSetAngle(TheTacticalView->getAngle() + (Real)deltaRad);
@@ -3144,17 +3100,33 @@ void applyPendingCameraMotion()
 		s_touch.panLastPxY = s_touch.lastY;
 	}
 	else if (s_touch.phase == TouchState::TWOFINGER) {
+		// Platform note: OHOS provides a right-hand touch dock, so its two-finger
+		// gesture stops panning and reserves the gesture for centre zoom + twist
+		// rotation. Android/iOS have no dock and keep the inherited centroid-pan +
+		// pinch-zoom gesture. Do not unify these without an equivalent pan input
+		// on the other platforms.
+		const float dx = s_touch.f2px - s_touch.f1px, dy = s_touch.f2py - s_touch.f1py;
+		const float dist = SDL_sqrtf(dx * dx + dy * dy);
+#if defined(__OHOS__)
 		// GeneralsX @feature OHOS port 21/12/2026 The right-hand dock now owns camera
 		// movement. The two-finger gesture is reserved for what the dock does not do:
 		// pinch zooms around the view centre (View::zoom only changes the height above the
 		// focus, the centre stays put), and twisting one finger around the other rotates the
 		// camera. The old two-finger pan is deliberately gone, so a pinch can no longer
 		// slide the view sideways while zooming.
-		const float dx = s_touch.f2px - s_touch.f1px, dy = s_touch.f2py - s_touch.f1py;
-		const float dist = SDL_sqrtf(dx * dx + dy * dy);
 		if (!s_touch.twoRotateArmed) {
 			applyCameraZoom(dist - s_touch.twoDistLastPx);
 		}
+#else
+		// Android/iOS source builds preserve the upstream two-finger behaviour:
+		// the centroid pans the camera and pinch distance zooms every frame.
+		const float cx = (s_touch.f1px + s_touch.f2px) * 0.5f;
+		const float cy = (s_touch.f1py + s_touch.f2py) * 0.5f;
+		applyCameraPan(s_touch.twoCentroidLastX, s_touch.twoCentroidLastY, cx, cy);
+		s_touch.twoCentroidLastX = cx;
+		s_touch.twoCentroidLastY = cy;
+		applyCameraZoom(dist - s_touch.twoDistLastPx);
+#endif
 		s_touch.twoDistLastPx = dist;
 
 		// GeneralsX @feature Android port 09/09/2026 Twist the two fingers, rotate the

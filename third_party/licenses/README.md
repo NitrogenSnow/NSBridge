@@ -11,7 +11,7 @@ Included texts:
 - SDL3 and SDL_image top-level licenses (zlib license).
 - curl, FFmpeg (LGPL v2.1+ with the GPL options left disabled), OpenAL Soft
   (plus its bundled fmt and pffft notices), FreeType, GLM, GLI, GameSpy SDK,
-  LZHL/LZH-Light, and zlib.
+  LZHL/LZH-Light, zlib, and the DXVK native headers.
 - Source Han Sans SC's SIL Open Font License and font notice.
 - The consolidated LLVM Project notice shipped with the HarmonyOS native SDK,
   which covers libc++.

@@ -26,6 +26,7 @@
 | FreeType | OpenHarmony 镜像 commit `56d72944eeb873789ff3fd7a1e24cec5dac09649`（tag `OpenHarmony-v6.0-Release`） | FreeType License (FTL) 或 GPLv2-or-later 双许可 | 字体渲染；开发者需将兼容的静态构建安装到 `ohos-deps/<abi>` | [FreeType.LICENSE.TXT](third_party/licenses/FreeType.LICENSE.TXT)、[FTL](third_party/licenses/FreeType.FTL.TXT)、[GPLv2](third_party/licenses/FreeType.GPLv2.TXT) |
 | GLM | 1.0.1，commit `0af55ccecd98d4e5a8d1fad7de25ba429d60e863` | Happy Bunny License 或 MIT License 双许可 | 数学库，header-only | [GLM.copying.txt](third_party/licenses/GLM.copying.txt) |
 | GLI | `gli-g-truc` header-only 树（参考配置记录的 g-truc/gli commit 为 `779b99ac6656e4d30c3b24e96e0136a59649a869`） | Apache License 2.0 | 图像/纹理处理，header-only | [GLI.LICENSE.txt](third_party/licenses/GLI.LICENSE.txt) |
+| DXVK native headers | fbraz3/dxvk commit `46a3bc018bcae408d49d3c500e4e536a11f6789a` | zlib/libpng license | OHOS 编译所需的 DirectX 8 头文件（header-only，不构建/不链接 DXVK 库） | [DXVK.LICENSE.txt](third_party/licenses/DXVK.LICENSE.txt) |
 | GameSpy SDK | commit `07e3d15c500415abc281efb74322ab6d9c857eb8` | BSD 3-Clause | 网络浏览/房间相关代码；共享库 `libgamespy.so` | [GameSpySDK.LICENSE](third_party/licenses/GameSpySDK.LICENSE) |
 | LZH-Light (LZHL) | 1.0，commit `dfd96e2ca64adaddb35dd4ebadd6add7d5586783` | 自定义宽松许可（见许可文本） | 压缩/解压代码，由引擎构建启用 | [LZHL.LICENSE.txt](third_party/licenses/LZHL.LICENSE.txt) |
 | zlib | 1.3.1（HarmonyOS NDK 中提供的版本） | zlib license | curl 构建启用 `CURL_ZLIB=ON`；也可能被其他依赖传递使用 | [zlib.LICENSE.txt](third_party/licenses/zlib.LICENSE.txt) |
@@ -35,7 +36,7 @@
 
 - SDL_image 的某些可选图像后端以及 SDL3 的某些平台模块有自己的许可；具体取决于依赖构建配置。未来发布二进制时，应以实际构建的依赖许可证清单重新核对。
 - 当前源码预览**不发布 HAP、APK 或任何二进制安装包**，因此这里列出的二进制分发义务尚未被触发。任何未来的二进制发布都需要重新核对 GPLv3 的对应源码提供义务、LGPL 组件的重链接/源码提供要求，以及应用内的通知/许可展示。
-- DXVK 等桌面图形依赖不在当前 OHOS 构建配置中（参考 configure 使用 `SAGE_USE_DX8=OFF`）。
+- DXVK 库本身不参与当前 OHOS 构建（参考 configure 使用 `SAGE_USE_DX8=OFF`），但 OHOS 的 d3d8gles/CompatLib 编译需要 DXVK 的 native DirectX 头文件；其许可证文本见 `third_party/licenses/DXVK.LICENSE.txt`。
 
 ## 3. 字体
 

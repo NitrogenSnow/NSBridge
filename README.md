@@ -12,6 +12,9 @@
 ## 当前状态
 
 - 当前开发验证目标是 HarmonyOS x86_64 模拟器；arm64 和真实设备尚未验证。
+- 本项目当前只以 HarmonyOS 为支持目标；源码树保留的 Android/iOS 分支来自上游基座，不参与本项目的构建、验证或发布。
+- 触控操作按平台区分：OHOS 使用右侧触控栏和 OHOS 专属双指手势，Android/iOS 分支保留上游原有的双指平移/缩放。请勿把其他平台的触控行为当作 OHOS 的行为。
+- 目前正在进行不同屏幕比例、设备形态下的触控栏布局和触控镜头操作适配；后续会提供不同设备的演示视频参考。
 - 尚不包含应用内游戏数据导入界面或面向普通用户的导入流程。
 - 没有公开的可安装 HAP，不承诺“无需正版数据即可运行”。
 - 引擎/桥仍在开发中；本仓库是源码预览，不是完整的发行产品。
@@ -60,4 +63,4 @@
 
 ## English
 
-NSBridge (桥接) is an unofficial, community-maintained, modified engine/bridge for HarmonyOS. This repository is a **source preview only**: no HAP/APK is included, no app-store release exists, and no Command & Conquer game data is distributed. You must supply your own legally obtained game data. The project is licensed under **GPLv3 with Electronic Arts' additional terms**; see [LICENSE.md](LICENSE.md). Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); build and provenance notes are in [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md) and [docs/UPSTREAM.md](docs/UPSTREAM.md). The engine directory is the Zero Hour OHOS working-tree snapshot, not a mirror of every path in the upstream Git index; see [docs/UPSTREAM.md](docs/UPSTREAM.md) for the exact scope. This is a modified version, not the original program, and it is not affiliated with or endorsed by Electronic Arts Inc. or Huawei Technologies Co., Ltd.
+NSBridge (桥接) is an unofficial, community-maintained, modified engine/bridge for HarmonyOS. This repository is a **source preview only**: no HAP/APK is included, no app-store release exists, and no Command & Conquer game data is distributed. You must supply your own legally obtained game data. The project is licensed under **GPLv3 with Electronic Arts' additional terms**; see [LICENSE.md](LICENSE.md). Third-party notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md); build and provenance notes are in [docs/BUILD-OHOS.md](docs/BUILD-OHOS.md) and [docs/UPSTREAM.md](docs/UPSTREAM.md). The engine directory is the Zero Hour OHOS working-tree snapshot, not a mirror of every path in the upstream Git index; see [docs/UPSTREAM.md](docs/UPSTREAM.md) for the exact scope. The current target is HarmonyOS only; the Android and iOS branches are inherited upstream code and are not supported build targets. Touch behavior is platform-specific: OHOS uses the right-hand dock and OHOS-specific gestures, while other platforms keep their original two-finger pan/zoom behavior. Touch-control layout and camera operation adaptation for different screen aspect ratios and device form factors is in progress; demo videos will be published later. This is a modified version, not the original program, and it is not affiliated with or endorsed by Electronic Arts Inc. or Huawei Technologies Co., Ltd.

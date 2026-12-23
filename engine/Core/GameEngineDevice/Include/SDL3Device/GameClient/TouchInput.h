@@ -81,6 +81,10 @@ namespace TouchInput
 	/// TRUE if the current selection can actually be given orders by the local player.
 	Bool hasControllableSelection();
 
+	/// TRUE when input is disabled, a script owns the camera, or a camera lock is active.
+	/// Shared by every camera-changing touch action, including the double-tap reset.
+	Bool scriptOwnsCamera();
+
 	/**
 		A tap on the battlefield, in logical display coordinates.
 
@@ -136,7 +140,8 @@ namespace TouchInput
 	/// Back out of an armed command or a pending building placement. Deselects otherwise.
 	void cancelOrDeselect();
 
-	/// A held finger on the minimap moves the camera there, and nothing else.
+	/// A held finger on the minimap moves the camera there, and nothing else. A
+	/// script-owned camera or camera lock consumes the gesture without moving it.
 	///
 	/// The mouse has two answers for a click on the radar and touch had only one. A left
 	/// click orders the selected army to that point; a right click just looks at it
@@ -145,8 +150,8 @@ namespace TouchInput
 	/// army across it. A press-and-hold is the natural second answer, and it is free: the
 	/// long-press gesture explicitly ignores points the window manager owns.
 	///
-	/// Returns TRUE when the point was on the radar and the camera was moved, so the
-	/// caller knows to consume the touch instead of replaying it as a click.
+	/// Returns TRUE when the point was on the radar and the gesture was consumed. A
+	/// script-owned camera or camera lock still consumes the gesture without moving it.
 	Bool lookAtRadarPoint(Int x, Int y);
 
 }  // namespace TouchInput

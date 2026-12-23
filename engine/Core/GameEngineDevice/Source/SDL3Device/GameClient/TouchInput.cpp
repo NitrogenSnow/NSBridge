@@ -50,6 +50,8 @@
 namespace
 {
 
+	Drawable *pickForTouch(const ICoord2D &pixel, Bool forOrder);
+
 	/**
 		The object under a screen point, as the ORDER path sees it.
 
@@ -60,18 +62,7 @@ namespace
 	*/
 	Drawable *pickForOrder(const ICoord2D &pixel)
 	{
-		if (TheTacticalView == nullptr || TheInGameUI == nullptr)
-			return nullptr;
-
-		const Bool forceAttack = TheInGameUI->isInForceAttackMode();
-		const UnsignedInt pickType = getPickTypesForContext(forceAttack);
-		Drawable *draw = TheTacticalView->pickDrawable(&pixel, forceAttack, (PickType)pickType);
-
-		const Object *obj = draw ? draw->getObject() : nullptr;
-		if (obj == nullptr || (obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_ALWAYS_SELECTABLE)))
-			return nullptr;
-
-		return draw;
+		return pickForTouch(pixel, FALSE);
 	}
 
 #if defined(__OHOS__)
@@ -207,22 +198,38 @@ namespace
 	/// The object under a screen point that the player could SELECT, or null.
 	Drawable *pickForSelection(const ICoord2D &pixel)
 	{
+		return pickForTouch(pixel, TRUE);
+	}
+
+	/**
+		Single screen-point -> drawable pipeline for touch selection and orders.
+
+		Both paths ask the same question first (the exact pick), then use the same
+		screen-space building fallback on OHOS; only the validity filter differs.
+		This prevents an order from rejecting a building the selection path accepted.
+	*/
+	Drawable *pickForTouch(const ICoord2D &pixel, Bool forOrder)
+	{
 		if (TheTacticalView == nullptr)
 			return nullptr;
-
-		Drawable *draw = TheTacticalView->pickDrawable(&pixel, FALSE, PICK_TYPE_SELECTABLE);
-		if (!CanSelectDrawable(draw, FALSE))
-		{
-#if defined(__OHOS__)
-			if (draw == nullptr)
-			{
-				draw = pickStructureByDisplayBounds(pixel);
-				if (draw != nullptr)
-					return draw;
-			}
-#endif
+		if (forOrder && TheInGameUI == nullptr)
 			return nullptr;
-		}
+
+		const Bool forceAttack = forOrder && TheInGameUI->isInForceAttackMode();
+		const UnsignedInt pickType = forOrder ? getPickTypesForContext(forceAttack) : PICK_TYPE_SELECTABLE;
+		Drawable *draw = TheTacticalView->pickDrawable(&pixel, forceAttack, (PickType)pickType);
+
+#if defined(__OHOS__)
+		if (draw == nullptr)
+			draw = pickStructureByDisplayBounds(pixel);
+#endif
+
+		if (!forOrder)
+			return CanSelectDrawable(draw, FALSE) ? draw : nullptr;
+
+		const Object *obj = draw ? draw->getObject() : nullptr;
+		if (obj == nullptr || (obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_ALWAYS_SELECTABLE)))
+			return nullptr;
 
 		return draw;
 	}
@@ -367,6 +374,30 @@ namespace TouchInput
 		return (TheInGameUI != nullptr && TheInGameUI->areSelectedObjectsControllable());
 	}
 
+	// GeneralsX @bugfix OHOS port 22/12/2026 Single camera-permission gate,
+	// shared with the drag/pinch/rotate path in SDL3GameEngine.
+	//
+	// The touch path bypasses LookAtTranslator, so it must reproduce the rule the
+	// desktop path gets for free: the Disable Input cutscene action blocks camera
+	// movement. The camera-state tests are not enough on their own: a cutscene that
+	// holds a fixed shot, or has finished its move and is playing dialogue, sets
+	// neither, and resetCamera() can clear its own move state while running.
+	// getInputEnabled() catches all of those cases; camera locks are the "follow that
+	// unit" shots and must block too. This is deliberately not a blanket input ban:
+	// selection and orders are still allowed, only camera changes are rejected.
+	Bool scriptOwnsCamera()
+	{
+		if (TheTacticalView == nullptr)
+			return FALSE;
+		if (TheInGameUI != nullptr && !TheInGameUI->getInputEnabled())
+			return TRUE;
+		if (!TheTacticalView->isCameraMovementFinished())
+			return TRUE;
+		if (TheTacticalView->getCameraLock() != INVALID_ID)
+			return TRUE;
+		return TheTacticalView->getCameraLockDrawable() != nullptr;
+	}
+
 	//-------------------------------------------------------------------------------------
 	Bool skipMovieIfPlaying()
 	{
@@ -490,7 +521,7 @@ namespace TouchInput
 	// right-hand control dock always, bare ground when nothing is selected).
 	Bool resetCameraRotation()
 	{
-		if (TheTacticalView == nullptr)
+		if (TheTacticalView == nullptr || scriptOwnsCamera())
 			return FALSE;
 
 		Real diff = TheTacticalView->getAngle() - TheTacticalView->getDefaultAngle();
@@ -725,6 +756,12 @@ namespace TouchInput
 		Coord3D world;
 		if (!TheRadar->screenPixelToWorld(&pixel, &world))
 			return FALSE;
+
+		// Same camera-permission gate as every other touch camera action. Consume the
+		// long press even when the camera is owned by a script; falling through could
+		// turn the same gesture into an order.
+		if (scriptOwnsCamera())
+			return TRUE;
 
 		// Straight to the view, exactly as ControlBarCallback.cpp:267 does for a right
 		// click. Not a synthesized right click: a raw right button in the message stream is
