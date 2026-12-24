@@ -1,6 +1,6 @@
 # 鸿蒙生态桥接（NSBridge）
 
-**非官方、社区维护的 HarmonyOS 游戏引擎 / 兼容桥 — 源码预览**
+**非官方、社区维护的 HarmonyOS 游戏引擎 / 兼容桥 — 把旧 DirectX 8 RTS 游戏《命令与征服：绝命时刻》接入鸿蒙移动端的源码预览**
 
 本仓库当前是 **source preview**：只提供源代码，不包含可安装的 HAP 或 APK，也没有上架任何应用商店。本项目是**修改版，不是原版程序**，与 Electronic Arts Inc.、Huawei Technologies Co., Ltd. 均无关联，未获其赞助、认可或授权。
 
